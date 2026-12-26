@@ -1100,9 +1100,11 @@ def pre_action_delay(cfg: Config, act: str = "follow") -> None:
                     act, delay)
         time.sleep(delay)
         return
-    # RECONSTRUCTION-UNCERTAIN: per-action lo/hi ranges not recoverable.
-    lo, hi = {"follow": (8.0, 20.0), "like": (5.0, 15.0),
-              "comment": (10.0, 25.0)}.get(act, (5.0, 15.0))
+    # Rentang sesuai teks pengaturan sesi original: follow 55-85d,
+    # like 25-42d, comment 45-70d. (Live 2026-12-26: rentang rekonstruksi
+    # 8-20d terlalu cepat, IG feedback setelah 11 follow.)
+    lo, hi = {"follow": (55.0, 85.0), "like": (25.0, 42.0),
+              "comment": (45.0, 70.0)}.get(act, (25.0, 42.0))
     delay = random.uniform(lo, hi)
     logger.info("pre_action_delay act=%s delay=%.1fs (bawaan %.0f-%.0fs)",
                 act, delay, lo, hi)
@@ -1231,6 +1233,7 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
     # berlaku apa pun jeda antar tugas yang dipilih user.
     POST_TASK_DELAY = 5.0
     next_start_not_before = 0.0
+    consecutive_feedback = 0
 
     while not stop_evt.is_set():
         if cfg.daily_target and done_count >= cfg.daily_target:
@@ -1382,8 +1385,25 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
                     api.task_cancel(tid)
                 except Exception:
                     logger.exception("task_cancel gagal tid=%s", tid)
-                acc.cooldown_until = time.time() + 3600  # range uncertain
                 processed.add(tid)
+                # IG membatasi akun: jangan hajar task berikutnya.
+                # Cooldown menaik 2m -> 5m -> berhenti sesi (lindungi akun).
+                consecutive_feedback += 1
+                if consecutive_feedback >= 3:
+                    _log("[done] feedback IG 3x beruntun — akun dibatasi, "
+                         "berhenti demi keamanan akun")
+                    logger.warning("feedback beruntun=%d, executor berhenti",
+                                   consecutive_feedback)
+                    stop_evt.set()
+                    break
+                wait_s = 120.0 if consecutive_feedback == 1 else 300.0
+                acc.cooldown_until = time.time() + wait_s
+                _log(f"[cooldown] {wait_s:.0f}s feedback IG "
+                     f"({consecutive_feedback}x) — istirahat akun")
+                logger.warning("feedback cooldown %.0fs beruntun=%d",
+                               wait_s, consecutive_feedback)
+                if stop_evt.wait(wait_s):
+                    break
                 continue
             if not ok:
                 _log(f"[fail] #{tid} [{acc.label}] {act} {msg}")
@@ -1394,6 +1414,7 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
                     logger.exception("task_cancel gagal tid=%s", tid)
                 processed.add(tid)
                 continue
+            consecutive_feedback = 0
             _log(f"[task] #{tid} [{acc.label}] {msg}")
 
             # --- poll task_check until eligible / terminal ----------------

@@ -676,6 +676,7 @@ class TestLoginFlowAndFeedback(Base):
 
             def task_cancel(self, tid):
                 self.cancelled.append(tid)
+                self.stop.set()  # jangan tunggu cooldown feedback 120s
                 return FakeResponse(200, json_data={})
 
         class Client:

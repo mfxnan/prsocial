@@ -861,7 +861,8 @@ def apply_line(state, line):
         state.current_action = ACT_LABEL.get(
             str(f.get("act", "")).lower(), str(f.get("act", "")).title())
         state.current_user = str(f.get("user", "")).lstrip("@")
-        state.current_reward = f.get("reward")
+        if f.get("reward") is not None:
+            state.current_reward = f.get("reward")
         state.stage = "starting"
     elif tag in ("ok", "dry"):
         state.processed += 1
@@ -1264,7 +1265,8 @@ def print_summary(console, state, stats=None):
     rows = [
         ("durasi", fmt_duration(state.elapsed())),
         ("selesai", str(state.processed)),
-        ("terverifikasi", str(stats.get("verified", 0))),
+        ("terverifikasi", str(stats.get("verified",
+                                        stats.get("completed", 0)))),
         ("menunggu cek", str(stats.get("unverified", 0))),
         ("gagal", str(stats.get("error", stats.get("start_failed", 0) +
                           stats.get("resolve_failed", 0)))),
