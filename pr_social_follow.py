@@ -1386,25 +1386,14 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
                 except Exception:
                     logger.exception("task_cancel gagal tid=%s", tid)
                 processed.add(tid)
-                # IG membatasi akun: jangan hajar task berikutnya.
-                # Cooldown menaik 2m -> 5m -> berhenti sesi (lindungi akun).
+                # Feedback IG sekali saja langsung berhenti (permintaan
+                # user 2026-12-26): akun sedang dibatasi, jangan dilanjut.
                 consecutive_feedback += 1
-                if consecutive_feedback >= 3:
-                    _log("[done] feedback IG 3x beruntun — akun dibatasi, "
-                         "berhenti demi keamanan akun")
-                    logger.warning("feedback beruntun=%d, executor berhenti",
-                                   consecutive_feedback)
-                    stop_evt.set()
-                    break
-                wait_s = 120.0 if consecutive_feedback == 1 else 300.0
-                acc.cooldown_until = time.time() + wait_s
-                _log(f"[cooldown] {wait_s:.0f}s feedback IG "
-                     f"({consecutive_feedback}x) — istirahat akun")
-                logger.warning("feedback cooldown %.0fs beruntun=%d",
-                               wait_s, consecutive_feedback)
-                if stop_evt.wait(wait_s):
-                    break
-                continue
+                _log("[done] feedback IG — akun dibatasi, sesi berhenti "
+                     "demi keamanan akun")
+                logger.warning("feedback IG, executor berhenti langsung")
+                stop_evt.set()
+                break
             if not ok:
                 _log(f"[fail] #{tid} [{acc.label}] {act} {msg}")
                 stats["failed"] = stats.get("failed", 0) + 1
