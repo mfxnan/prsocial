@@ -307,13 +307,13 @@ def save_pr_cookie(path, cookies):
     return path
 
 
-def save_ig_cookie(ig_dir, cookies):
+def save_ig_cookie(ig_dir, cookies, label="ig_utama"):
     os.makedirs(ig_dir, exist_ok=True)
     arr = [{"name": k, "value": v, "domain": ".instagram.com"}
            for k, v in cookies.items()]
     # RECONSTRUCTION-UNCERTAIN: target filename (ig_utama.json seen in strings;
     # may be chosen by load_accounts convention in core).
-    path = os.path.join(ig_dir, "ig_utama.json")
+    path = os.path.join(ig_dir, f"{label}.json")
     with open(path, "w", encoding="utf-8") as f:
         f.write(json.dumps(arr))
     try:
@@ -447,7 +447,7 @@ def validate_and_save_pr(path, cookies, proxy=""):
     return True, "@" + str(user.get("username") or user.get("name") or "?")
 
 
-def validate_and_save_ig(ig_dir, cookies, proxy=""):
+def validate_and_save_ig(ig_dir, cookies, proxy="", label="ig_utama"):
     logger.info("validate_and_save_ig dir=%s fields=%s", ig_dir,
                 ",".join(cookie_field_names(cookies)) or "-")
     if not (cookies or {}).get("sessionid"):
@@ -482,7 +482,7 @@ def validate_and_save_ig(ig_dir, cookies, proxy=""):
                 cookies.get("ds_user_id", "?"))
     if not ok:
         return False, "cookie IG invalid / kedaluwarsa — export ulang ya"
-    save_ig_cookie(ig_dir, cookies)
+    save_ig_cookie(ig_dir, cookies, label)
     return True, "ds_user_id " + str(cookies.get("ds_user_id", "?"))
 
 
@@ -504,7 +504,7 @@ def _ask_cookie(console, label, wanted):
         prompt = f"{label} (paste, tidak tampil · ketik exit untuk batal): "
         try:
             raw = getpass.getpass(prompt)
-        except (EOFError, KeyboardInterrupt):
+        except (EOFError, KeyboardInterrupt, AttributeError):
             sys.exit(1)
         if raw.strip().lower() in ("exit", "batal", "quit", "q"):
             sys.exit(0)
@@ -528,7 +528,7 @@ def _ask_number(console, label, default, lo, hi, is_float=False):
                  f"[dim]\\[{shown}] (Enter = pakai ini):[/dim] "
         try:
             raw = console.input(prompt).strip()
-        except (EOFError, KeyboardInterrupt):
+        except (EOFError, KeyboardInterrupt, AttributeError):
             sys.exit(1)
         if raw.lower() in ("exit", "batal", "quit", "q"):
             sys.exit(0)
@@ -621,6 +621,37 @@ def login_flow(console, cookie_path, ig_dir, proxy=""):
                 console.print(Text(f"✓ cookie Instagram tersimpan — {msg}",
                                    style=OK_COLOR))
                 break
+            console.print(Text(f"✗ {msg}", style=FAIL_COLOR))
+
+    # Rotasi akun: tawarkan tambah akun IG lain (ig_2, ig_3, ...).
+    # Executor bergiliran memakai semua akun yang tersimpan.
+    while True:
+        existing = load_accounts(ig_dir)
+        labels = ", ".join(a.label for a in existing) or "-"
+        try:
+            ans = console.input(
+                f"[bold #3ddc84]akun IG tersimpan: {labels} — tambah akun "
+                f"lain buat rotasi? (y/N):[/bold #3ddc84] ").strip().lower()
+        except (EOFError, KeyboardInterrupt, AttributeError):
+            break
+        if ans not in ("y", "ya", "yes"):
+            break
+        _raw, cookies = _ask_cookie(
+            console, "cookie instagram akun tambahan",
+            ["sessionid", "ds_user_id", "csrftoken"])
+        if any(str(a.ds_user_id) == str(cookies.get("ds_user_id"))
+               for a in existing):
+            console.print(Text("✗ akun itu sudah tersimpan, skip",
+                               style=FAIL_COLOR))
+            continue
+        label = f"ig_{len(existing) + 1}"
+        with console.status("[cyan]memvalidasi ke Instagram…[/cyan]",
+                            spinner="dots"):
+            ok, msg = validate_and_save_ig(ig_dir, cookies, proxy, label)
+        if ok:
+            console.print(Text(f"✓ akun {label} tersimpan — {msg}",
+                               style=OK_COLOR))
+        else:
             console.print(Text(f"✗ {msg}", style=FAIL_COLOR))
 
     accounts = load_accounts(ig_dir)

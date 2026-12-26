@@ -1386,14 +1386,25 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
                 except Exception:
                     logger.exception("task_cancel gagal tid=%s", tid)
                 processed.add(tid)
-                # Feedback IG sekali saja langsung berhenti (permintaan
-                # user 2026-12-26): akun sedang dibatasi, jangan dilanjut.
+                # Feedback IG sekali: akun itu langsung dipensiunkan
+                # dari rotasi. Kalau tidak ada akun lain, sesi berhenti
+                # (permintaan user 2026-12-26).
                 consecutive_feedback += 1
-                _log("[done] feedback IG — akun dibatasi, sesi berhenti "
-                     "demi keamanan akun")
-                logger.warning("feedback IG, executor berhenti langsung")
-                stop_evt.set()
-                break
+                clients[:] = [(a, c) for a, c in clients
+                              if a.label != acc.label]
+                if not clients:
+                    _log("[done] feedback IG — akun dibatasi dan tidak "
+                         "ada akun rotasi lain, sesi berhenti demi "
+                         "keamanan akun")
+                    logger.warning("feedback IG, tidak ada akun lain, "
+                                   "executor berhenti")
+                    stop_evt.set()
+                    break
+                _log(f"[info] [{acc.label}] feedback — akun dipensiunkan, "
+                     f"lanjut rotasi {len(clients)} akun lain")
+                logger.warning("feedback IG label=%s dipensiunkan, sisa "
+                               "akun=%d", acc.label, len(clients))
+                continue
             if not ok:
                 _log(f"[fail] #{tid} [{acc.label}] {act} {msg}")
                 stats["failed"] = stats.get("failed", 0) + 1
