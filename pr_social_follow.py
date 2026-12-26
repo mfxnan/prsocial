@@ -1225,6 +1225,12 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
     rest_until = 0.0
     idle_until = 0.0
     client_idx = 0
+    # Jeda permanen setelah tiap task selesai sebelum mulai task
+    # berikutnya (server pr.social punya cooldown antar-task; live
+    # 2026-12-26 balas 429 "Please wait 4s"). 5 detik biar aman,
+    # berlaku apa pun jeda antar tugas yang dipilih user.
+    POST_TASK_DELAY = 5.0
+    next_start_not_before = 0.0
 
     while not stop_evt.is_set():
         if cfg.daily_target and done_count >= cfg.daily_target:
@@ -1260,6 +1266,15 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
                      f"reward={reward} url={url}")
                 processed.add(tid)
                 continue
+
+            # --- jeda permanen antar-task -------------------------------
+            _remaining = next_start_not_before - time.time()
+            if _remaining > 0:
+                _log(f"[wait] jeda antar-task {_remaining:.0f}s")
+                logger.info("jeda antar-task %.1fs sebelum tid=%s",
+                            _remaining, tid)
+                if stop_evt.wait(_remaining):
+                    break
 
             # --- claim the task -------------------------------------------
             # "Please wait Ns" (HTTP 429) = cooldown antar-task: tunggu
@@ -1409,6 +1424,7 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
             if final == "ok":
                 stats["completed"] = stats.get("completed", 0) + 1
                 done_count += 1
+                next_start_not_before = time.time() + POST_TASK_DELAY
                 _log(f"[done] #{tid} selesai ({done_count} task)")
                 if cfg.rest_every and done_count % cfg.rest_every == 0:
                     _log(f"[rest] istirahat {cfg.rest_minutes}m setelah "
