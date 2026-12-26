@@ -1,0 +1,5 @@
+cookies.json
+ig_cookies/
+web_cookies/
+*.log
+__pycache__/
