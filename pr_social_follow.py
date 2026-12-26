@@ -1270,7 +1270,7 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
             # --- jeda permanen antar-task -------------------------------
             _remaining = next_start_not_before - time.time()
             if _remaining > 0:
-                _log(f"[wait] jeda antar-task {_remaining:.0f}s")
+                _log(f"[cooldown] jeda antar-task {_remaining:.0f}s")
                 logger.info("jeda antar-task %.1fs sebelum tid=%s",
                             _remaining, tid)
                 if stop_evt.wait(_remaining):
@@ -1301,8 +1301,8 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
                               re.IGNORECASE)
                 wait_s = float(m.group(1)) if m else 10.0
                 wait_s = min(max(wait_s, 1.0), 300.0) + 1.0
-                _log(f"[wait] #{tid} {_reason} — tunggu {wait_s:.0f}s "
-                     f"lalu coba lagi")
+                _log(f"[cooldown] {wait_s:.0f}s server #{tid}: {_reason} "
+                     f"— lalu coba lagi")
                 logger.info("task_start cooldown tid=%s wait=%.0fs "
                             "percobaan=%d", tid, wait_s, _wait_try + 1)
                 if stop_evt.wait(wait_s):

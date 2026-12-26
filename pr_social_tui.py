@@ -106,12 +106,14 @@ STAGE_LABEL = {
     "idle": "siaga", "fetching": "ambil task", "starting": "mulai",
     "executing": "jalan", "verifying": "cek server", "waiting": "menunggu",
     "resting": "istirahat", "feedback": "feedback", "done": "selesai",
+    "cooldown": "cooldown server",
     "stopped": "berhenti",
 }
 STAGE_COLOR = {
     "idle": DIM, "fetching": INFO_COLOR, "starting": INFO_COLOR,
     "executing": OK_COLOR, "verifying": CHECK_COLOR, "waiting": WARN_COLOR,
     "resting": REST_COLOR, "feedback": ORANGE, "done": OK_COLOR,
+    "cooldown": WARN_COLOR,
     "stopped": FAIL_COLOR,
 }
 ACTIVE_STAGES = {"fetching", "starting", "executing", "verifying"}
@@ -122,9 +124,10 @@ LOG_BADGE = {
     "rest": ("REST", REST_COLOR), "idle": ("TUNGGU", DIM),
     "feedback": ("FEEDBACK", ORANGE), "dry": ("DRY", WARN_COLOR),
     "done": ("SELESAI", OK_COLOR), "info": ("INFO", INFO_COLOR),
+    "cooldown": ("COOLDOWN", WARN_COLOR), "wait": ("TUNGGU", WARN_COLOR),
 }
 _TAG_RE = re.compile(
-    r"^\[(ok|fail|skip|fetch|task|check|rest|idle|feedback|dry|done|info)\]\s*(.*)$",
+    r"^\[(ok|fail|skip|fetch|task|check|rest|idle|feedback|dry|done|info|cooldown|wait)\]\s*(.*)$",
     re.IGNORECASE,
 )
 
@@ -705,6 +708,8 @@ class State:
         self.ig_verify = None
         self.rest_until = 0
         self.wait_until = 0
+        self.cooldown_until = 0
+        self.cooldown_label = ""
         self.dry_run = dry_run
         self.proxy_label = proxy_label
         self.started_at = time.time()
@@ -894,6 +899,14 @@ def apply_line(state, line):
         state.stage = "waiting"
         m = re.search(r"(\d+)\s*s", body)
         state.wait_until = time.time() + (int(m.group(1)) if m else 60)
+    elif tag in ("cooldown", "wait"):
+        # Countdown real-time: dashboard render ulang ~8x/detik dan
+        # menghitung sisa dari cooldown_until, jadi angkanya bergerak.
+        state.stage = "cooldown"
+        m = re.search(r"(\d+(?:\.\d+)?)\s*s", body)
+        secs = float(m.group(1)) if m else 5.0
+        state.cooldown_until = time.time() + secs
+        state.cooldown_label = body
     elif tag == "feedback":
         state.stage = "feedback"
     elif tag == "done":
@@ -1003,7 +1016,13 @@ class Dashboard:
             t.append(str(value), style=style)
             return t
 
-        if st.stage == "resting" and st.rest_until > time.time():
+        if st.stage == "cooldown" and st.cooldown_until > time.time():
+            sisa = st.cooldown_until - time.time()
+            bar_len = 20
+            head = Align.center(Text(
+                f"⏳ cooldown server · lanjut dalam {sisa:.1f}s",
+                style=f"bold {WARN_COLOR}"))
+        elif st.stage == "resting" and st.rest_until > time.time():
             head = Align.center(Text(
                 f"istirahat · lanjut dalam "
                 f"{fmt_duration(st.rest_until - time.time())}",

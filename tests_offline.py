@@ -580,6 +580,11 @@ class TestHelpers(Base):
         self.assertEqual(follow.classify_start_failure(
             429, '{"message":"Please wait 4s before taking a new task."}')[0],
             "wait")
+        # Dashboard countdown real-time dari baris [cooldown].
+        state = tui.State()
+        tui.apply_line(state, "[cooldown] 5s server #7: Please wait 4s")
+        self.assertEqual(state.stage, "cooldown")
+        self.assertGreater(state.cooldown_until, tui.time.time() + 4)
         self.assertEqual(follow.classify_start_failure(401, "no")[0], "auth")
         self.assertEqual(follow.classify_start_failure(500, "<b>err</b>")[0],
                          "fail")
