@@ -1141,6 +1141,11 @@ def classify_start_failure(status_code: int, text: str) -> Tuple[str, str]:
     if not reason:
         reason = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", raw)).strip()
     low = (reason or raw).lower()
+    # Live evidence 2026-12-26: HTTP 429 "Please wait 4s before taking a
+    # new task." is a short cooldown, not a hard limit — caller should
+    # wait and retry the same task instead of stopping the session.
+    if "please wait" in low or "wait" in low and "before" in low:
+        return "wait", reason or "please wait"
     if status_code == 429:
         return "limit", reason or "rate limit (HTTP 429)"
     # RECONSTRUCTION-UNCERTAIN: keyword->kind grouping. All phrases below
@@ -1257,13 +1262,37 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
                 continue
 
             # --- claim the task -------------------------------------------
-            try:
-                r = api.task_start(tid)
-            except Exception as e:
-                logger.exception("task_start exception tid=%s", tid)
-                _log(f"[fail] #{tid} HTTP ?: {e}")
-                stats["start_failed"] = stats.get("start_failed", 0) + 1
-                processed.add(tid)
+            # "Please wait Ns" (HTTP 429) = cooldown antar-task: tunggu
+            # sesuai perintah server lalu coba task yang sama lagi,
+            # jangan berhenti. Maksimal 10x tunggu per task.
+            r = None
+            for _wait_try in range(11):
+                try:
+                    r = api.task_start(tid)
+                except Exception as e:
+                    logger.exception("task_start exception tid=%s", tid)
+                    _log(f"[fail] #{tid} HTTP ?: {e}")
+                    stats["start_failed"] = stats.get("start_failed", 0) + 1
+                    processed.add(tid)
+                    r = None
+                    break
+                if r.status_code == 200:
+                    break
+                _kind, _reason = classify_start_failure(r.status_code,
+                                                         r.text)
+                if _kind != "wait" or _wait_try >= 10:
+                    break
+                m = re.search(r"wait\s+(\d+(?:\.\d+)?)\s*s", _reason,
+                              re.IGNORECASE)
+                wait_s = float(m.group(1)) if m else 10.0
+                wait_s = min(max(wait_s, 1.0), 300.0) + 1.0
+                _log(f"[wait] #{tid} {_reason} — tunggu {wait_s:.0f}s "
+                     f"lalu coba lagi")
+                logger.info("task_start cooldown tid=%s wait=%.0fs "
+                            "percobaan=%d", tid, wait_s, _wait_try + 1)
+                if stop_evt.wait(wait_s):
+                    break
+            if r is None:
                 continue
             if r.status_code != 200:
                 kind, reason = classify_start_failure(r.status_code, r.text)

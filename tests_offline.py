@@ -576,6 +576,10 @@ class TestHelpers(Base):
             "places")
         self.assertEqual(follow.classify_start_failure(429, "slow")[0],
                          "limit")
+        # Live 2026-12-26: cooldown pendek, bukan limit keras.
+        self.assertEqual(follow.classify_start_failure(
+            429, '{"message":"Please wait 4s before taking a new task."}')[0],
+            "wait")
         self.assertEqual(follow.classify_start_failure(401, "no")[0], "auth")
         self.assertEqual(follow.classify_start_failure(500, "<b>err</b>")[0],
                          "fail")
