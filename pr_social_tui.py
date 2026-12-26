@@ -1295,7 +1295,7 @@ def print_summary(console, state, stats=None):
     table.add_column(justify="right", style="bold white")
     rows = [
         ("durasi", fmt_duration(state.elapsed())),
-        ("selesai", str(state.processed)),
+        ("selesai", str(stats.get("completed", state.processed))),
         ("terverifikasi", str(stats.get("verified",
                                         stats.get("completed", 0)))),
         ("menunggu cek", str(stats.get("unverified", 0))),

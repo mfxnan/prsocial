@@ -1148,6 +1148,14 @@ def classify_start_failure(status_code: int, text: str) -> Tuple[str, str]:
     # wait and retry the same task instead of stopping the session.
     if "please wait" in low or "wait" in low and "before" in low:
         return "wait", reason or "please wait"
+    # Live 2026-12-27: HTTP 403 "Your follows are being checked. Please
+    # try again in a few minutes." = server sedang memverifikasi follow,
+    # bukan auth gagal — tunggu lalu coba lagi, jangan berhenti.
+    if "being checked" in low or "try again in a few minutes" in low:
+        return "wait", reason or "being checked"
+    # Task hilang/nonaktif di daftar = skip saja seperti places penuh.
+    if status_code == 404 or "not found" in low or "inactive" in low:
+        return "places", reason or "task tidak ditemukan"
     if status_code == 429:
         return "limit", reason or "rate limit (HTTP 429)"
     # RECONSTRUCTION-UNCERTAIN: keyword->kind grouping. All phrases below
@@ -1279,6 +1287,18 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
                 if stop_evt.wait(_remaining):
                     break
 
+            # Istirahat berkala benar-benar ditunggu sebelum task
+            # berikutnya (sebelumnya rest_until hanya dicek di loop
+            # luar sehingga istirahat terlewat).
+            if rest_until and time.time() < rest_until:
+                wait_s = rest_until - time.time()
+                _log(f"[cooldown] {wait_s:.0f}s istirahat berkala "
+                     f"{cfg.rest_minutes:.0f} menit")
+                logger.info("istirahat berkala %.0fs", wait_s)
+                if stop_evt.wait(wait_s):
+                    break
+                rest_until = 0.0
+
             # --- claim the task -------------------------------------------
             # "Please wait Ns" (HTTP 429) = cooldown antar-task: tunggu
             # sesuai perintah server lalu coba task yang sama lagi,
@@ -1302,7 +1322,8 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
                     break
                 m = re.search(r"wait\s+(\d+(?:\.\d+)?)\s*s", _reason,
                               re.IGNORECASE)
-                wait_s = float(m.group(1)) if m else 10.0
+                wait_s = float(m.group(1)) if m else (
+                    180.0 if "minute" in _reason.lower() else 10.0)
                 wait_s = min(max(wait_s, 1.0), 300.0) + 1.0
                 _log(f"[cooldown] {wait_s:.0f}s server #{tid}: {_reason} "
                      f"— lalu coba lagi")
