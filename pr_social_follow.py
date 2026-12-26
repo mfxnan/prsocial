@@ -1561,7 +1561,7 @@ def load_accounts(ig_dir: str) -> List[IGAccount]:
 
 def _main_inner() -> None:
     ap = argparse.ArgumentParser(
-        description="PR.SOCIAL executor by Budi Hertanto")
+        description="PR.SOCIAL executor reverse-engineered with REA · by babu")
     ap.add_argument("--cookie", default="cookies.json")
     ap.add_argument("--ig-dir", default="ig_cookies")
     ap.add_argument("--probe", action="store_true")
@@ -1596,7 +1596,7 @@ def _main_inner() -> None:
         sys.exit(1)
 
     print("PR.SOCIAL v16.1.4 — executor penuh (IGClient v15) "
-          "· by Budi Hertanto")
+          "· reverse-engineered with REA · by babu")
     print(f"proxy: {mask_proxy(proxy) if proxy else 'tanpa proxy (langsung)'}")
     print("mode CLI · untuk dashboard jalankan pr_social_tui.py")
 

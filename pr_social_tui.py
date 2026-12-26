@@ -82,7 +82,7 @@ GRADIENT = ["#ff2d55", "#f43f5e", "#d946ef", "#a855f7", "#60a5fa", "#22d3ee"]
 # RECONSTRUCTION-UNCERTAIN: which recovered version belongs to which name.
 TUI_VERSION = "2.2.4"
 CORE_VERSION = "16.1.3"
-OWNER = "by Budi Hertanto"
+OWNER = "reverse-engineered with REA · by babu"
 TAGLINE = "otomatisasi task Instagram · follow · like · comment"
 PR_BASE = "https://pr.social"
 # RECONSTRUCTION-UNCERTAIN: UA_WEB value not in recovered strings (may be
