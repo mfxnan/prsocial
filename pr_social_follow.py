@@ -781,7 +781,7 @@ class IGClient:
         try:
             logger.info("like jalur=REST media_id=%s", media_id)
             r = http_call(logger, self.s_web, "POST",
-                          f"{IG_WWW}/api/v1/web/likes/{media_id}/like/",
+                          f"{IG_WWW}/api/v1/media/{media_id}/like/",
                           context="ig-like-rest",
                           headers=self._rest_headers(url, tok), timeout=30)
             text = r.text or ""
