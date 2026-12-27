@@ -1297,14 +1297,12 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
         tasks = api.fetch_all_tasks("instagram", cfg.max_pages)
         fresh = [t for t in tasks if t.get("id") not in processed]
         _log(f"[fetch] {len(tasks)} task · {len(fresh)} baru")
-        if like_only and fresh and not any(
+        if like_only and not any(
                 extract_ig_target(t)[0] == "like" for t in fresh):
-            _log("[done] tugas like habis — sesi ditutup")
-            break
+            _log("[idle] menunggu tugas like — tunggu 60s")
+            idle_until = time.time() + 60
+            continue
         if not fresh:
-            if like_only:
-                _log("[done] tugas like habis — sesi ditutup")
-                break
             _log("[idle] stok kosong — tunggu 15s")
             idle_until = time.time() + 15
             continue
