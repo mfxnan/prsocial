@@ -786,9 +786,8 @@ class IGClient:
                           headers=self._rest_headers(url, tok), timeout=30)
             text = r.text or ""
             self.log(f"[info] like REST HTTP {r.status_code}: {text[:200]}")
-            if "not-logged-in" in text:
-                logger.warning("like REST not-logged-in: cookie expired")
-                return False, "Cookie IG expired"
+            # 404+not-logged-in di REST like = endpoint web lama
+            # ditutup IG, bukan cookie expired (verify sesi lolos).
             if is_feedback_text(text):
                 logger.warning("like REST feedback media_id=%s", media_id)
                 return False, "FeedbackRequired"
@@ -802,9 +801,17 @@ class IGClient:
             logger.exception("like REST error media_id=%s", media_id)
             self.log(f"like err: {e}")
         # GraphQL fallback.
-        friendly = "PolarisAPILikePostMutation"
-        doc_id = resolve_doc_id(self.s_web, friendly, self.log,
-                                DEFAULT_DOC_ID_LIKE)
+        friendly = doc_id = ""
+        for cand in ("PolarisAPILikePostMutation",
+                     "usePolarisLikeMediaMutation",
+                     "PolarisLikeMediaMutation",
+                     "usePolarisAPILikePostMutation",
+                     "PolarisPostLikeMutation"):
+            doc_id = resolve_doc_id(self.s_web, cand, self.log,
+                                    DEFAULT_DOC_ID_LIKE)
+            if doc_id:
+                friendly = cand
+                break
         if not doc_id:
             return False, "Gagal like"
         variables = {"input": {"media_id": media_id}}
