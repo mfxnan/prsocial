@@ -49,8 +49,8 @@ async function tick(){
 }
 tick();setInterval(tick,3000);
 document.getElementById('copy').onclick=async()=>{
-  const lines=document.getElementById('log').textContent.split('\n');
-  const text=lines.slice(-300).join('\n').slice(-30000);
+  const lines=document.getElementById('log').textContent.split('\\n');
+  const text=lines.slice(-300).join('\\n').slice(-30000);
   try{await navigator.clipboard.writeText(text);
     document.getElementById('copy').textContent='✅ Tersalin '+Math.min(lines.length,300)+' baris';}
   catch(e){const ta=document.createElement('textarea');ta.value=text;
