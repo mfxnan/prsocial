@@ -354,7 +354,7 @@ class TestIGClient(Base):
         def handler(method, url, kw):
             if url.endswith("/api/graphql"):
                 return FakeResponse(200, graphql_text)
-            if "/api/v1/web/likes/" in url:
+            if "/api/v1/media/" in url:
                 return FakeResponse(200, '{"status": "ok"}')
             if "/api/v1/web/comments/" in url:
                 return FakeResponse(200, '{"status": "ok"}')
