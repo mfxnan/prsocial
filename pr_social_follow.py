@@ -660,13 +660,41 @@ class IGClient:
         html = html.replace("\\\"", '"')
         target_id = (_rx(r'"target_id":"(\d+)"', html)
                      or _rx(r'"profilePage_(\d+)"', html)
-                     or _rx(r'"userID":"(\d+)"', html))
+                     or _rx(r'"userID":"(\d+)"', html)
+                     or _rx(r'"user_id":"(\d+)"', html)
+                     or _rx(r'"pk":"?(\d{5,})', html)
+                     or _rx(r'"fbid":"?(\d{5,})', html)
+                     or _rx(r'"owner":\{"id":"(\d+)"', html)
+                     or _rx(r'"id":"(\d{5,})","username":"'
+                            + re.escape(username) + r'"', html))
         logger.info("follow mulai username=%s target_id=%s token_fields=%s",
                     username, target_id or "-",
                     ",".join(sorted(tok)) or "-")
+        if not tok.get("fb_dtsg"):
+            # Token halaman profil kosong: ambil dari homepage.
+            try:
+                r = http_call(logger, self.s_web, "GET", IG_WWW + "/",
+                              context="ig-home-tokens",
+                              headers=self._mobile_html_headers(),
+                              timeout=30)
+                home_tok = self._extract_page_tokens(
+                    (r.text or "").replace('\\"', '"'))
+                for k, v in home_tok.items():
+                    tok.setdefault(k, v)
+            except Exception:
+                logger.exception("ambil token homepage gagal")
         if not target_id or not tok.get("fb_dtsg"):
-            if "not-logged-in" in html:
+            markers = [m for m in ("not-logged-in", "checkpoint",
+                                   "challenge", "login", "suspended",
+                                   "Please wait") if m in html]
+            logger.warning("ekstrak profil gagal user=%s target=%s "
+                           "fb_dtsg=%s markers=%s html_len=%d",
+                           username, bool(target_id),
+                           bool(tok.get("fb_dtsg")), markers, len(html))
+            if "not-logged-in" in html or "login" in markers:
                 return False, "Cookie IG expired"
+            if "checkpoint" in markers or "challenge" in markers:
+                return False, "Akun IG kena checkpoint/challenge"
             return False, f"Gagal ekstrak token profil @{username}"
         # RECONSTRUCTION-UNCERTAIN: sleep range (random.uniform) not
         # recoverable; 1-3s is a plausible humanizing pause.
