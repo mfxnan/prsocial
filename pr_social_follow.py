@@ -329,6 +329,7 @@ def resolve_doc_id(session: requests.Session, friendly_name: str,
         DOC_ID_CACHE[friendly_name] = fallback
         log_fn(f"[info] doc_id {friendly_name} -> fallback {fallback}")
         return fallback
+    DOC_ID_CACHE[friendly_name] = ""
     logger.warning("doc_id tidak ditemukan friendly=%s, tanpa fallback",
                    friendly_name)
     log_fn(f"[info] doc_id {friendly_name} -> fallback ")
@@ -785,6 +786,9 @@ class IGClient:
                           headers=self._rest_headers(url, tok), timeout=30)
             text = r.text or ""
             self.log(f"[info] like REST HTTP {r.status_code}: {text[:200]}")
+            if "not-logged-in" in text:
+                logger.warning("like REST not-logged-in: cookie expired")
+                return False, "Cookie IG expired"
             if is_feedback_text(text):
                 logger.warning("like REST feedback media_id=%s", media_id)
                 return False, "FeedbackRequired"
@@ -1486,6 +1490,14 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
                     continue
                 _log("[done] feedback IG — sesi berhenti demi "
                      "keamanan akun")
+                stop_evt.set()
+                break
+            if not ok and "expired" in msg.lower():
+                _log(f"[done] {msg} — sesi berhenti, login ulang dulu")
+                try:
+                    api.task_cancel(tid)
+                except Exception:
+                    pass
                 stop_evt.set()
                 break
             if not ok:
