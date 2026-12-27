@@ -60,7 +60,7 @@ document.getElementById('copy').onclick=async()=>{
 </script></html>"""
 
 
-def tail(path, lines=200):
+def tail(path, lines=300):
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             return "".join(f.readlines()[-lines:])
