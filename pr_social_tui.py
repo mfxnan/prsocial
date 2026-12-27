@@ -1294,7 +1294,7 @@ def _main_inner():
                     help="jeda antar tugas dalam detik, ±15%% "
                          "(0 = jeda bawaan acak per jenis task)")
     ap.add_argument("--rest-every", type=int, default=5)
-    ap.add_argument("--rest-minutes", type=float, default=15)
+    ap.add_argument("--rest-minutes", type=float, default=10)
     ap.add_argument("--no-settings", action="store_true",
                     help="lewati menu pengaturan, pakai nilai argumen/default")
     ap.add_argument("--max-pages", type=int, default=0)
