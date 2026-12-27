@@ -83,7 +83,8 @@ class RedactingFormatter(logging.Formatter):
     """Formatter that redacts secrets from the whole rendered record."""
 
     def format(self, record):
-        return redact_text(super().format(record))
+        text = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', super().format(record))
+        return redact_text(text)
 
 
 class SessionBufferHandler(logging.Handler):
