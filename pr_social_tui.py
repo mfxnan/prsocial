@@ -97,8 +97,7 @@ BANNER_BIG = r"""
 | |\/| || |\___ \| |  | ' /| | | |
 | |  | || | ___) | |  | . \| |_| |
 |_|  |_|___|____/___| |_|\_\___/ 
-""".strip("
-")
+""".strip()
 
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 ACT_LABEL = {"follow": "Follow", "like": "Like", "comment": "Comment"}
