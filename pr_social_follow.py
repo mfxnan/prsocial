@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""PR.SOCIAL executor penuh (IGClient v15) -- reconstruction.
+"""MISI·KU mesin misi -- reconstruction.
 
 RECONSTRUCTION FROM STATIC ANALYSIS ONLY -- this is NOT the original source.
 Recovered 2026-12-26 from the Cython 3.3.2 compiled module
@@ -1638,7 +1638,7 @@ def load_accounts(ig_dir: str) -> List[IGAccount]:
 
 def _main_inner() -> None:
     ap = argparse.ArgumentParser(
-        description="PR.SOCIAL executor reverse-engineered with REA · by babu")
+        description="MISI·KU executor dibuat oleh babu")
     ap.add_argument("--cookie", default="cookies.json")
     ap.add_argument("--ig-dir", default="ig_cookies")
     ap.add_argument("--probe", action="store_true")
@@ -1674,19 +1674,19 @@ def _main_inner() -> None:
         print(f"✗ proxy tidak valid: {e}")
         sys.exit(1)
 
-    print("PR.SOCIAL v16.1.4 — executor penuh (IGClient v15) "
-          "· reverse-engineered with REA · by babu")
+    print("MISI·KU v1.0 — mesin misi "
+          "· dibuat oleh babu")
     print(f"proxy: {mask_proxy(proxy) if proxy else 'tanpa proxy (langsung)'}")
     print("mode CLI · untuk dashboard jalankan pr_social_tui.py")
 
     try:
         token, door = load_pr_cookie(args.cookie)
     except Exception as e:
-        logger.exception("gagal baca cookie PR path=%s", args.cookie)
-        print(f"✗ gagal baca cookie PR.SOCIAL ({args.cookie}): {e}")
+        logger.exception("gagal baca cookie platform path=%s", args.cookie)
+        print(f"✗ gagal baca cookie platform ({args.cookie}): {e}")
         sys.exit(1)
     if not token:
-        print("✗ token PR.SOCIAL kosong di file cookie")
+        print("✗ token platform kosong di file cookie")
         sys.exit(1)
     accounts = load_accounts(args.ig_dir)
     if not accounts:

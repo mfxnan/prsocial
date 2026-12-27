@@ -18,7 +18,7 @@ PORT = int(os.environ.get("MONITOR_PORT", "8765"))
 
 PAGE = """<!doctype html><html lang=id><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>prsocial monitor</title>
+<title>MISI·KU monitor</title>
 <style>
 body{background:#0d1117;color:#e6edf3;font-family:system-ui;margin:0;padding:16px}
 h1{font-size:20px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
@@ -28,7 +28,7 @@ pre{background:#010409;border:1px solid #30363d;border-radius:12px;padding:12px;
 overflow:auto;max-height:55vh;font-size:12px;white-space:pre-wrap}
 .ok{color:#3fb950}.warn{color:#d29922}.bad{color:#f85149}
 </style>
-<h1>📊 prsocial monitor <span id=live class=ok>●</span></h1>
+<h1>📊 MISI·KU monitor <span id=live class=ok>●</span></h1>
 <div class=grid id=cards></div>
 <h3>Log terakhir</h3><pre id=log>memuat…</pre>
 <script>

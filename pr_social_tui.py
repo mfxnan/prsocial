@@ -2,7 +2,7 @@
 # Cython string table) of pr_social_tui.cpython-314-aarch64-linux-android.so.
 # This is NOT the original source. Lines marked RECONSTRUCTION-UNCERTAIN are
 # plausible implementations where the evidence does not pin down exact detail.
-"""PR.SOCIAL TUI — terminal dashboard (reconstruction)."""
+"""MISI·KU panel — terminal dashboard (reconstruction)."""
 
 import argparse
 import json
@@ -67,13 +67,13 @@ from pr_social_follow import (
 # ---------------------------------------------------------------- constants
 # RECONSTRUCTION-UNCERTAIN: exact colour->name assignment; hex values are all
 # recovered strings, assignment inferred from names/semantics.
-PINK = "#ff2d55"
+PINK = "#f59e0b"
 PURPLE = "#a855f7"
 ORANGE = "#f97316"
 OK_COLOR = "#22c55e"
 FAIL_COLOR = "#ef4444"
 WARN_COLOR = "#eab308"
-INFO_COLOR = "#22d3ee"
+INFO_COLOR = "#a78bfa"
 CHECK_COLOR = "#60a5fa"
 REST_COLOR = "#e879f9"
 DIM = "dim"
@@ -82,7 +82,7 @@ GRADIENT = ["#ff2d55", "#f43f5e", "#d946ef", "#a855f7", "#60a5fa", "#22d3ee"]
 # RECONSTRUCTION-UNCERTAIN: which recovered version belongs to which name.
 TUI_VERSION = "2.2.4"
 CORE_VERSION = "16.1.3"
-OWNER = "reverse-engineered with REA · by babu"
+OWNER = "dibuat oleh babu"
 TAGLINE = "otomatisasi task Instagram · follow · like · comment"
 PR_BASE = "https://pr.social"
 # RECONSTRUCTION-UNCERTAIN: UA_WEB value not in recovered strings (may be
@@ -390,7 +390,7 @@ def check_pr_cookie_valid(path, proxy=""):
     if str(user.get("status") or "active").lower() != "active":
         logger.warning("check_pr_cookie_valid: status tidak active %s",
                        user.get("status"))
-        return False, f"status PR.SOCIAL: {user.get('status')}", token, door
+        return False, f"status platform: {user.get('status')}", token, door
     logger.info("check_pr_cookie_valid OK user=%s", label)
     return True, label, token, door
 
@@ -577,13 +577,13 @@ def settings_flow(console, daily_target, task_delay, rest_every, rest_minutes):
 
 def login_flow(console, cookie_path, ig_dir, proxy=""):
     """Return (token, door, accounts) atau exit."""
-    with console.status("[cyan]memeriksa cookie PR.SOCIAL…[/cyan]",
+    with console.status("[cyan]memeriksa cookie platform…[/cyan]",
                         spinner="dots"):
         ok, msg, token, door = check_pr_cookie_valid(cookie_path, proxy)
     if ok:
-        console.print(Text(f"✓ PR.SOCIAL terhubung — {msg}", style=OK_COLOR))
+        console.print(Text(f"✓ platform terhubung — {msg}", style=OK_COLOR))
     else:
-        _login_panel(console, 1, "login PR.SOCIAL", [
+        _login_panel(console, 1, "login MISI·KU", [
             "Login ke pr.social di browser, lalu salin cookie header-nya.",
             "https://pr.social/dashboard",
         ])
@@ -594,7 +594,7 @@ def login_flow(console, cookie_path, ig_dir, proxy=""):
                                 spinner="dots"):
                 ok, msg = validate_and_save_pr(cookie_path, cookies, proxy)
             if ok:
-                console.print(Text(f"✓ cookie PR.SOCIAL tersimpan — {msg}",
+                console.print(Text(f"✓ cookie platform tersimpan — {msg}",
                                    style=OK_COLOR))
                 token, door = load_pr_cookie(cookie_path)
                 break
@@ -954,9 +954,9 @@ class Dashboard:
         st = self.state
         color = STAGE_COLOR.get(st.stage, "white")
         title = Text()
-        title.append("PR.SOCIAL", style=f"bold {PINK}")
+        title.append("MISI·KU", style=f"bold {PINK}")
         if self.width >= 80:
-            title.append("  ·  IG Task Executor", style=DIM)
+            title.append("  ·  Panel Misi Instagram", style=DIM)
         title.append("   ·   ", style=DIM)
         if st.stage in ACTIVE_STAGES:
             title.append(SPINNER[int(time.time() * 8) % len(SPINNER)] + " ",
@@ -1045,7 +1045,7 @@ class Dashboard:
                 head.append(f"   +{fmt_money(st.current_reward)}",
                             style=OK_COLOR)
         else:
-            head = Align.center(Text("— belum ada task aktif —", style=DIM))
+            head = Align.center(Text("— belum ada misi berjalan —", style=DIM))
 
         sv = st.stats_view()
         cells = [
@@ -1066,7 +1066,7 @@ class Dashboard:
         sesi.append(f"   ·   {st.rate_per_hour():.0f} task/jam", style=DIM)
         sesi.append(f"  ·  jalan {fmt_duration(st.elapsed())}", style=DIM)
 
-        return Panel(Group(head, table, sesi), title="task aktif",
+        return Panel(Group(head, table, sesi), title="misi berjalan",
                      title_align="left", box=box.ROUNDED,
                      border_style=STAGE_COLOR.get(st.stage, PINK))
 
@@ -1130,7 +1130,7 @@ class Dashboard:
                 t.no_wrap = True
                 t.overflow = "ellipsis"
                 lines.append(t)
-        return Panel(Group(*lines), title="riwayat sesi", title_align="center",
+        return Panel(Group(*lines), title="catatan sesi", title_align="center",
                      box=box.ROUNDED, border_style=PINK)
 
     def _logs(self):
@@ -1284,7 +1284,7 @@ def print_summary(console, state, stats=None):
 
 # ---------------------------------------------------------------- main
 def _main_inner():
-    ap = argparse.ArgumentParser(description=f"PR.SOCIAL TUI {OWNER}")
+    ap = argparse.ArgumentParser(description=f"MISI·KU panel {OWNER}")
     ap.add_argument("--cookie", default="cookies.json")
     ap.add_argument("--ig-dir", default="ig_cookies")
     ap.add_argument("--dry-run", action="store_true")
@@ -1361,7 +1361,7 @@ def _main_inner():
         try:
             token, door = load_pr_cookie(args.cookie)
         except Exception:  # noqa: BLE001
-            logger.exception("skip-login: baca cookie PR gagal path=%s",
+            logger.exception("skip-login: baca cookie platform gagal path=%s",
                              args.cookie)
             token, door = "", ""
         accounts = load_accounts(args.ig_dir)
