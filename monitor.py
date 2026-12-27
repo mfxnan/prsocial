@@ -30,7 +30,7 @@ overflow:auto;max-height:55vh;font-size:12px;white-space:pre-wrap}
 </style>
 <h1>📊 MISI·KU monitor <span id=live class=ok>●</span></h1>
 <div class=grid id=cards></div>
-<h3>Log terakhir</h3><pre id=log>memuat…</pre>
+<h3>Log terakhir <button id=copy style="float:right;padding:6px 14px;border-radius:8px;border:0;background:#f59e0b;color:#111;font-weight:bold">📋 Copy log</button></h3><pre id=log>memuat…</pre>
 <script>
 const tok=new URLSearchParams(location.search).get('token')||'';
 async function tick(){
@@ -48,6 +48,15 @@ async function tick(){
  }catch(e){document.getElementById('live').textContent='● putus';}
 }
 tick();setInterval(tick,3000);
+document.getElementById('copy').onclick=async()=>{
+  const lines=document.getElementById('log').textContent.split('\n');
+  const text=lines.slice(-300).join('\n').slice(-30000);
+  try{await navigator.clipboard.writeText(text);
+    document.getElementById('copy').textContent='✅ Tersalin '+Math.min(lines.length,300)+' baris';}
+  catch(e){const ta=document.createElement('textarea');ta.value=text;
+    document.body.appendChild(ta);ta.select();document.execCommand('copy');
+    ta.remove();document.getElementById('copy').textContent='✅ Tersalin';}
+  setTimeout(()=>document.getElementById('copy').textContent='📋 Copy log',2500);};
 </script></html>"""
 
 
