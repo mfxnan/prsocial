@@ -1260,8 +1260,8 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
         fresh = [t for t in tasks if t.get("id") not in processed]
         _log(f"[fetch] {len(tasks)} task · {len(fresh)} baru")
         if not fresh:
-            _log("[idle] stok kosong — tunggu 60s")
-            idle_until = time.time() + 60
+            _log("[idle] stok kosong — tunggu 15s")
+            idle_until = time.time() + 15
             continue
 
         for row in fresh:
@@ -1481,8 +1481,8 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
             else:
                 stats["failed"] = stats.get("failed", 0) + 1
                 _log(f"[fail] #{tid} check tidak eligible — "
-                     f"task sudah dicoba — tunggu 60s")
-                idle_until = time.time() + 60
+                     f"task sudah dicoba — tunggu 10s")
+                idle_until = time.time() + 10
             processed.add(tid)
 
     logger.info("run_executor berhenti stop=%s done=%d stats=%s",
