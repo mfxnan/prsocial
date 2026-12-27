@@ -623,37 +623,6 @@ def login_flow(console, cookie_path, ig_dir, proxy=""):
                 break
             console.print(Text(f"✗ {msg}", style=FAIL_COLOR))
 
-    # Rotasi akun: tawarkan tambah akun IG lain (ig_2, ig_3, ...).
-    # Executor bergiliran memakai semua akun yang tersimpan.
-    while True:
-        existing = load_accounts(ig_dir)
-        labels = ", ".join(a.label for a in existing) or "-"
-        try:
-            ans = console.input(
-                f"[bold #3ddc84]akun IG tersimpan: {labels} — tambah akun "
-                f"lain buat rotasi? (y/N):[/bold #3ddc84] ").strip().lower()
-        except (EOFError, KeyboardInterrupt, AttributeError):
-            break
-        if ans not in ("y", "ya", "yes"):
-            break
-        _raw, cookies = _ask_cookie(
-            console, "cookie instagram akun tambahan",
-            ["sessionid", "ds_user_id", "csrftoken"])
-        if any(str(a.ds_user_id) == str(cookies.get("ds_user_id"))
-               for a in existing):
-            console.print(Text("✗ akun itu sudah tersimpan, skip",
-                               style=FAIL_COLOR))
-            continue
-        label = f"ig_{len(existing) + 1}"
-        with console.status("[cyan]memvalidasi ke Instagram…[/cyan]",
-                            spinner="dots"):
-            ok, msg = validate_and_save_ig(ig_dir, cookies, proxy, label)
-        if ok:
-            console.print(Text(f"✓ akun {label} tersimpan — {msg}",
-                               style=OK_COLOR))
-        else:
-            console.print(Text(f"✗ {msg}", style=FAIL_COLOR))
-
     accounts = load_accounts(ig_dir)
     if not accounts:
         logger.error("login_flow: tidak ada akun IG setelah login")
