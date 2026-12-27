@@ -759,7 +759,10 @@ class IGClient:
 
     def _rest_headers(self, referer: str, tok: dict) -> dict:
         return {
-            "User-Agent": self.mobile_ua,
+            "User-Agent": ("Instagram 361.0.0.46.88 Android "
+                           "(33/13; 420dpi; 1080x2400; samsung; "
+                           "SM-G991B; o1s; exynos2100; id_ID; "
+                           "673256705)"),
             "X-Instagram-AJAX": "1",
             "X-CSRFToken": tok.get("csrf") or self.csrf,
             "X-IG-App-ID": self.ig_app_id,
