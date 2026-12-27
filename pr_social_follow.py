@@ -1310,6 +1310,19 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
             act, username, url = extract_ig_target(row)
             reward = row.get("reward")
 
+            # Jangan ambil tugas yang butuh tangkapan layar/bukti foto
+            # (permintaan user 2026-12-27).
+            _row_text = json.dumps(row, ensure_ascii=False).lower()
+            if any(k in _row_text for k in (
+                    "screenshot", "screen shot", "tangkapan layar",
+                    "bukti foto", "upload foto", "upload photo",
+                    "photo proof", "proof photo", "ss bukti")):
+                _log(f"[skip] #{tid} butuh tangkapan layar — dilewati")
+                stats["skipped_screenshot"] = \
+                    stats.get("skipped_screenshot", 0) + 1
+                processed.add(tid)
+                continue
+
             if cfg.dry_run:
                 _log(f"[dry] #{tid} act={act} user={username} "
                      f"reward={reward} url={url}")
