@@ -1442,8 +1442,12 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
             # --- poll task_check until eligible / terminal ----------------
             deadline = time.time() + cfg.poll_timeout
             final = ""
+            first_check = True
             while time.time() < deadline and not stop_evt.is_set():
-                time.sleep(cfg.poll_interval)
+                if first_check:
+                    first_check = False
+                else:
+                    time.sleep(cfg.poll_interval)
                 try:
                     rc = api.task_check(tid)
                     data = rc.json() if rc.status_code == 200 else {}
