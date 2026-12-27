@@ -1092,15 +1092,17 @@ def extract_comment_text(row_obj: Any, start_data: Any = None) -> str:
     return found[0] if found else ""
 
 
-def pre_action_delay(cfg: Config, act: str = "follow") -> None:
+def pre_action_delay(cfg: Config, act: str = "follow", log_fn=None) -> float:
     """Jeda sebelum aksi. task_delay>0: sekitar nilai itu (±15%).
     task_delay=0: jeda bawaan acak lo-hi detik per jenis task."""
     if cfg.task_delay and cfg.task_delay > 0:
         delay = random.uniform(cfg.task_delay * 0.85, cfg.task_delay * 1.15)
         logger.info("pre_action_delay act=%s delay=%.1fs (konfigurasi)",
                     act, delay)
+        if log_fn:
+            log_fn(f"[cooldown] {delay:.0f}s jeda aman sebelum {act}")
         time.sleep(delay)
-        return
+        return delay
     # Rentang sesuai teks pengaturan sesi original: follow 55-85d,
     # like 25-42d, comment 45-70d. (Live 2026-12-26: rentang rekonstruksi
     # 8-20d terlalu cepat, IG feedback setelah 11 follow.)
@@ -1109,7 +1111,10 @@ def pre_action_delay(cfg: Config, act: str = "follow") -> None:
     delay = random.uniform(lo, hi)
     logger.info("pre_action_delay act=%s delay=%.1fs (bawaan %.0f-%.0fs)",
                 act, delay, lo, hi)
+    if log_fn:
+        log_fn(f"[cooldown] {delay:.0f}s jeda aman sebelum {act}")
     time.sleep(delay)
+    return delay
 
 
 def classify_start_failure(status_code: int, text: str) -> Tuple[str, str]:
@@ -1378,7 +1383,7 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
             # --- perform the IG action (rotate accounts) ------------------
             acc, client = clients[client_idx % len(clients)]
             client_idx += 1
-            pre_action_delay(cfg, act)
+            pre_action_delay(cfg, act, log_fn=_log)
             ok, msg = False, ""
             try:
                 if act == "follow":
