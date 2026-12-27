@@ -1280,6 +1280,7 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
     POST_TASK_DELAY = 5.0
     next_start_not_before = 0.0
     consecutive_feedback = 0
+    like_only = False  # feedback follow -> pindah tugas like
 
     while not stop_evt.is_set():
         if cfg.daily_target and done_count >= cfg.daily_target:
@@ -1323,6 +1324,9 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
                 processed.add(tid)
                 continue
 
+            if like_only and act == "follow":
+                processed.add(tid)
+                continue
             if cfg.dry_run:
                 _log(f"[dry] #{tid} act={act} user={username} "
                      f"reward={reward} url={url}")
@@ -1462,21 +1466,18 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
                 # dari rotasi. Kalau tidak ada akun lain, sesi berhenti
                 # (permintaan user 2026-12-26).
                 consecutive_feedback += 1
-                clients[:] = [(a, c) for a, c in clients
-                              if a.label != acc.label]
-                if not clients:
-                    _log("[done] feedback IG — akun dibatasi dan tidak "
-                         "ada akun rotasi lain, sesi berhenti demi "
-                         "keamanan akun")
-                    logger.warning("feedback IG, tidak ada akun lain, "
-                                   "executor berhenti")
-                    stop_evt.set()
-                    break
-                _log(f"[info] [{acc.label}] feedback — akun dipensiunkan, "
-                     f"lanjut rotasi {len(clients)} akun lain")
-                logger.warning("feedback IG label=%s dipensiunkan, sisa "
-                               "akun=%d", acc.label, len(clients))
-                continue
+                # Permintaan user 2026-12-28: feedback pada follow ->
+                # pindah ke tugas like saja, follow dilewati.
+                # Feedback pada like juga -> sesi berhenti.
+                if act == "follow" and not like_only:
+                    like_only = True
+                    _log("[info] feedback follow — pindah ke tugas "
+                         "like saja, follow dilewati")
+                    continue
+                _log("[done] feedback IG — sesi berhenti demi "
+                     "keamanan akun")
+                stop_evt.set()
+                break
             if not ok:
                 _log(f"[fail] #{tid} [{acc.label}] {act} {msg}")
                 stats["failed"] = stats.get("failed", 0) + 1
