@@ -1302,10 +1302,28 @@ def _main_inner():
     ap.add_argument("--proxy", default=default_proxy_from_env(),
                     help="http://user:pass@host:port atau socks5://host:port "
                          "(default: env PR_SOCIAL_PROXY)")
+    ap.add_argument("--clear-ig", action="store_true",
+                    help="hapus cookie IG tersimpan lalu keluar")
+    ap.add_argument("--clear-pr", action="store_true",
+                    help="hapus cookie pr.social tersimpan lalu keluar")
+    ap.add_argument("--clear-all", action="store_true",
+                    help="hapus cookie IG + pr.social lalu keluar")
     ap.add_argument("--skip-login", action="store_true",
                     help="langsung masuk dashboard walau cookie belum valid")
     add_logging_args(ap)
     args = ap.parse_args()
+    if args.clear_ig or args.clear_pr or args.clear_all:
+        import glob as _glob
+        removed = []
+        if args.clear_pr or args.clear_all:
+            if os.path.exists(args.cookie):
+                os.remove(args.cookie); removed.append(args.cookie)
+        if args.clear_ig or args.clear_all:
+            for _p in _glob.glob(os.path.join(args.ig_dir, "*.json")):
+                os.remove(_p); removed.append(_p)
+        print("cookie terhapus: " + (", ".join(removed) if removed
+              else "(tidak ada yang tersimpan)"))
+        return
     # File-first logging: no console handler, dashboard stays clean.
     # The full session log is printed after the dashboard closes.
     log_path = setup_from_args(args, console=False)
