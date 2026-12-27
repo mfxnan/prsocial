@@ -361,6 +361,7 @@ class Config:
     dry_run: bool = False
     daily_target: int = 0
     task_delay: float = 0.0
+    target_per_hour: int = 0  # pacing: maks task/jam (0=mati)
     # RECONSTRUCTION-UNCERTAIN: numeric defaults below were not recoverable
     # from pseudocode (float/int constants live in .data); values are
     # plausible and flagged in notes-follow.md.
@@ -1466,7 +1467,8 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
             if final == "ok":
                 stats["completed"] = stats.get("completed", 0) + 1
                 done_count += 1
-                next_start_not_before = time.time() + POST_TASK_DELAY
+                pace = 3600.0 / cfg.target_per_hour if cfg.target_per_hour else 0.0
+                next_start_not_before = time.time() + max(POST_TASK_DELAY, pace - 55.0) if pace else time.time() + POST_TASK_DELAY
                 _log(f"[done] #{tid} selesai ({done_count} task)")
                 if cfg.rest_every and done_count % cfg.rest_every == 0:
                     _log(f"[rest] istirahat {cfg.rest_minutes}m setelah "
@@ -1593,6 +1595,8 @@ def _main_inner() -> None:
                     help="jeda antar tugas dalam detik, ±15%% "
                          "(0 = jeda bawaan acak per jenis task)")
     # RECONSTRUCTION-UNCERTAIN: defaults for the next four flags.
+    ap.add_argument("--target-per-hour", type=int, default=0,
+                    help="pacing maks task per jam, mis. 50 (0=mati)")
     ap.add_argument("--rest-every", type=int, default=50)
     ap.add_argument("--rest-minutes", type=int, default=30)
     ap.add_argument("--max-pages", type=int, default=10)
@@ -1659,7 +1663,7 @@ def _main_inner() -> None:
     cfg = Config(token=token, door=door, accounts=accounts,
                  ig_dir=args.ig_dir, dry_run=args.dry_run,
                  daily_target=args.daily_target,
-                 task_delay=args.task_delay, rest_every=args.rest_every,
+                 task_delay=args.task_delay, target_per_hour=args.target_per_hour, rest_every=args.rest_every,
                  rest_minutes=args.rest_minutes, max_pages=args.max_pages,
                  proxy=proxy)
     log_q: "queue.Queue[str]" = queue.Queue()
