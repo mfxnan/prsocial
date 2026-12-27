@@ -77,13 +77,13 @@ INFO_COLOR = "#a78bfa"
 CHECK_COLOR = "#60a5fa"
 REST_COLOR = "#e879f9"
 DIM = "dim"
-GRADIENT = ["#ff2d55", "#f43f5e", "#d946ef", "#a855f7", "#60a5fa", "#22d3ee"]
+GRADIENT = ["#f59e0b", "#f97316", "#84cc16", "#22c55e", "#14b8a6", "#0ea5e9"]
 
 # RECONSTRUCTION-UNCERTAIN: which recovered version belongs to which name.
-TUI_VERSION = "2.2.4"
-CORE_VERSION = "16.1.3"
+TUI_VERSION = "1.0"
+CORE_VERSION = "1.0"
 OWNER = "dibuat oleh babu"
-TAGLINE = "otomatisasi task Instagram · follow · like · comment"
+TAGLINE = "panel misi Instagram · ikuti · sukai · komentari"
 PR_BASE = "https://pr.social"
 # RECONSTRUCTION-UNCERTAIN: UA_WEB value not in recovered strings (may be
 # core.UA_WEB in the original); generic desktop UA used as placeholder.
@@ -92,12 +92,13 @@ UA_WEB = getattr(core, "UA_WEB", "Mozilla/5.0 (X11; Linux x86_64) "
                  "Chrome/131.0.0.0 Safari/537.36")
 
 BANNER_BIG = r"""
- ____  ____     ____   ___   ____ ___    _    _     
-|  _ \|  _ \   / ___| / _ \ / ___|_ _|  / \  | |    
-| |_) | |_) |  \___ \| | | | |    | |  / _ \ | |    
-|  __/|  _ < _  ___) | |_| | |___ | | / ___ \| |___ 
-|_|   |_| \_(_) |____/ \___/ \____|___/_/   \_\_____|
-""".strip("\n")
+ __  __ ___ ____ ___   _  ___   _ 
+|  \/  |_ _/ ___|_ _| | |/ / | | |
+| |\/| || |\___ \| |  | ' /| | | |
+| |  | || | ___) | |  | . \| |_| |
+|_|  |_|___|____/___| |_|\_\___/ 
+""".strip("
+")
 
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 ACT_LABEL = {"follow": "Follow", "like": "Like", "comment": "Comment"}
@@ -590,7 +591,7 @@ def settings_flow(console, daily_target, task_delay, rest_every, rest_minutes, t
     body = Group(
         Text("Enter saja kalau mau pakai nilai bawaan.", style=DIM),
         Text("Target 0 = tanpa batas · jeda 0 = jeda bawaan acak "
-             "(follow 55-85d, like 25-42d, comment 45-70d).", style=DIM),
+             "(acak 12-18 detik).", style=DIM),
         Text("Jeda yang diisi berlaku ±15% biar tidak kaku. "
              "Istirahat tiap 0 = tanpa istirahat berkala.", style=DIM),
     )
