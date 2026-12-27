@@ -1106,8 +1106,10 @@ def pre_action_delay(cfg: Config, act: str = "follow", log_fn=None) -> float:
     # Rentang sesuai teks pengaturan sesi original: follow 55-85d,
     # like 25-42d, comment 45-70d. (Live 2026-12-26: rentang rekonstruksi
     # 8-20d terlalu cepat, IG feedback setelah 11 follow.)
-    lo, hi = {"follow": (55.0, 85.0), "like": (25.0, 42.0),
-              "comment": (45.0, 70.0)}.get(act, (25.0, 42.0))
+    # Alur manual (permintaan user 2026-12-27): ambil tugas -> jeda
+    # 2 detik -> aksi -> verifikasi -> jeda 5 detik -> tugas berikut.
+    lo, hi = {"follow": (2.0, 2.0), "like": (2.0, 2.0),
+              "comment": (2.0, 2.0)}.get(act, (2.0, 2.0))
     delay = random.uniform(lo, hi)
     logger.info("pre_action_delay act=%s delay=%.1fs (bawaan %.0f-%.0fs)",
                 act, delay, lo, hi)
