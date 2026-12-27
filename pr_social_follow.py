@@ -362,6 +362,7 @@ class Config:
     daily_target: int = 0
     task_delay: float = 0.0
     target_per_hour: int = 0  # pacing: maks task/jam (0=mati)
+    task_mode: str = 'both'  # both | follow | like
     # RECONSTRUCTION-UNCERTAIN: numeric defaults below were not recoverable
     # from pseudocode (float/int constants live in .data); values are
     # plausible and flagged in notes-follow.md.
@@ -1280,7 +1281,8 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
     POST_TASK_DELAY = 5.0
     next_start_not_before = 0.0
     consecutive_feedback = 0
-    like_only = False  # feedback follow -> pindah tugas like
+    like_only = cfg.task_mode == 'like'
+    follow_only = cfg.task_mode == 'follow'
 
     while not stop_evt.is_set():
         if cfg.daily_target and done_count >= cfg.daily_target:
@@ -1330,6 +1332,9 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
                 continue
 
             if like_only and act == "follow":
+                processed.add(tid)
+                continue
+            if follow_only and act != "follow":
                 processed.add(tid)
                 continue
             if cfg.dry_run:

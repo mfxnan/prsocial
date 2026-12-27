@@ -546,7 +546,46 @@ def _ask_number(console, label, default, lo, hi, is_float=False):
         return val
 
 
-def settings_flow(console, daily_target, task_delay, rest_every, rest_minutes):
+def _ask_choice(console, label, options, default=0):
+    """Pilih dengan panah atas/bawah + Enter. Fallback ketik angka."""
+    idx = default
+    try:
+        import termios, tty
+        fd = sys.stdin.fileno()
+        old = termios.tcgetattr(fd)
+    except Exception:
+        for i, o in enumerate(options):
+            console.print(Text(f"  {i+1}. {o}", style=DIM))
+        ans = console.input(f"{label} [1]: ").strip()
+        return options[int(ans) - 1] if ans.isdigit() and 1 <= int(ans) <= len(options) else options[default]
+    try:
+        while True:
+            console.print(Text(label + "  (↑↓ pilih, Enter oke)", style="bold #3ddc84"))
+            for i, o in enumerate(options):
+                console.print(Text(("❯ " if i == idx else "  ") + o,
+                                   style=OK_COLOR if i == idx else DIM))
+            tty.setraw(fd)
+            ch = sys.stdin.read(1)
+            if ch == "\x1b":
+                ch2 = sys.stdin.read(2)
+                if ch2 == "[A":
+                    idx = (idx - 1) % len(options)
+                elif ch2 == "[B":
+                    idx = (idx + 1) % len(options)
+            elif ch in ("\r", "\n"):
+                break
+            elif ch == "\x03":
+                raise KeyboardInterrupt
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+            for _ in range(len(options) + 1):
+                sys.stdout.write("\x1b[1A\x1b[2K")
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+    console.print(Text(f"✓ {label}: {options[idx]}", style=OK_COLOR))
+    return options[idx]
+
+
+def settings_flow(console, daily_target, task_delay, rest_every, rest_minutes, task_mode='both'):
     """Menu pengaturan sebelum login. Return tuple 4 nilai."""
     body = Group(
         Text("Enter saja kalau mau pakai nilai bawaan.", style=DIM),
@@ -566,13 +605,20 @@ def settings_flow(console, daily_target, task_delay, rest_every, rest_minutes):
                              rest_every, 0, 100000)
     rest_minutes = _ask_number(console, "lama istirahat (menit)",
                                rest_minutes, 0, 1440, is_float=True)
+    _mode_labels = {"both": "follow + like", "follow": "follow saja",
+                    "like": "like saja"}
+    _picked = _ask_choice(console, "jenis tugas",
+                          list(_mode_labels.values()),
+                          list(_mode_labels).index(task_mode)
+                          if task_mode in _mode_labels else 0)
+    task_mode = [k for k, v in _mode_labels.items() if v == _picked][0]
     jeda = "bawaan acak" if not task_delay else f"~{task_delay:g} detik"
     target = "tanpa batas" if not daily_target else str(daily_target)
     istirahat = ("tanpa istirahat berkala" if not rest_every
                  else f"{rest_minutes:g} menit tiap {rest_every} task")
     console.print(Text(f"✓ target {target} · jeda {jeda} · istirahat {istirahat}",
                        style=OK_COLOR))
-    return daily_target, task_delay, rest_every, rest_minutes
+    return daily_target, task_delay, rest_every, rest_minutes, task_mode
 
 
 def login_flow(console, cookie_path, ig_dir, proxy=""):
@@ -1352,9 +1398,11 @@ def _main_inner():
                        style=DIM))
 
     daily_target, task_delay = args.daily_target, args.task_delay
+    task_mode = 'both'
     rest_every, rest_minutes = args.rest_every, args.rest_minutes
     if not args.no_settings:
-        daily_target, task_delay, rest_every, rest_minutes = settings_flow(
+        (daily_target, task_delay, rest_every, rest_minutes,
+         task_mode) = settings_flow(
             console, daily_target, task_delay, rest_every, rest_minutes)
 
     if args.skip_login:
@@ -1397,6 +1445,7 @@ def _main_inner():
     cfg = Config(token=token, door=door, accounts=accounts,
                  ig_dir=args.ig_dir, dry_run=args.dry_run,
                  daily_target=daily_target, task_delay=task_delay,
+                 task_mode=task_mode,
                  rest_every=rest_every, rest_minutes=rest_minutes,
                  max_pages=args.max_pages or 10, proxy=proxy)
     log_q = queue.Queue()
