@@ -120,7 +120,7 @@ PYEOF
   --manifest app/src/main/AndroidManifest.xml \
   --java "$WORK/classes" -A "$WORK/assets" \
   --min-sdk-version 24 --target-sdk-version 34 \
-  --version-code 5 --version-name 1.4 "$WORK/res.zip"
+  --version-code 6 --version-name 1.5 "$WORK/res.zip"
 
 # --- java -> dex ---
 find app/src/main/java "$WORK/classes" -name "*.java" > "$WORK/sources.txt"
@@ -138,6 +138,6 @@ KEYSTORE=${MISIKU_KEYSTORE:-$HOME/workspace/rea/targets/prsocial/signing/misiku.
 PASS=$(cat "${MISIKU_KEYSTORE_PASSWORD_FILE:-$HOME/workspace/rea/targets/prsocial/signing/keystore-password.txt}")
 "$BT/apksigner" sign --ks "$KEYSTORE" --ks-key-alias misiku \
   --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
-  --out "$ROOT/misiku-v1.4.apk" aligned.apk
-"$BT/apksigner" verify --print-certs "$ROOT/misiku-v1.4.apk" | head -3
-ls -la "$ROOT/misiku-v1.4.apk"
+  --out "$ROOT/misiku-v1.5.apk" aligned.apk
+"$BT/apksigner" verify --print-certs "$ROOT/misiku-v1.5.apk" | head -3
+ls -la "$ROOT/misiku-v1.5.apk"

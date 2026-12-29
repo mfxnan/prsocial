@@ -14,6 +14,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -63,6 +64,8 @@ public class MainActivity extends Activity implements RunService.LogListener {
     private boolean sidebarOpen = true;
 
     private LinearLayout sidebar;
+    private View scrim;
+    private float touchStartX;
     private LinearLayout botList;
     private LinearLayout page;
     private TextView pageTitle;
@@ -90,6 +93,7 @@ public class MainActivity extends Activity implements RunService.LogListener {
         loadBots();
         RunService.listener = this;
         setContentView(buildUi());
+        setSidebar(true);
         refreshAll();
         String crash = prefs.getString("last_crash", "");
         if (!crash.isEmpty() && selectedId != null) {
@@ -115,6 +119,15 @@ public class MainActivity extends Activity implements RunService.LogListener {
             }
             if (prev != null) prev.uncaughtException(t, e);
         });
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (sidebarOpen) {
+            setSidebar(false);
+        } else {
+            super.onBackPressed();
+        }
     }
 
     @Override
@@ -167,6 +180,24 @@ public class MainActivity extends Activity implements RunService.LogListener {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
+        // ---- area gelap: tap / swipe kiri untuk menutup sidebar ----
+        scrim = new View(this);
+        scrim.setBackgroundColor(Color.argb(120, 0, 0, 0));
+        scrim.setOnClickListener(v -> setSidebar(false));
+        scrim.setOnTouchListener((v, e) -> {
+            if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                touchStartX = e.getX();
+            } else if (e.getAction() == MotionEvent.ACTION_UP
+                    && touchStartX - e.getX() > dp(48)) {
+                setSidebar(false);
+                return true;
+            }
+            return false;
+        });
+        frame.addView(scrim, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
         // ---- sidebar profil bot (bisa disembunyikan) ----
         sidebar = new LinearLayout(this);
         sidebar.setOrientation(LinearLayout.VERTICAL);
@@ -180,8 +211,24 @@ public class MainActivity extends Activity implements RunService.LogListener {
         sidebar.addView(sideScroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        side.addView(text("MISI·KU", 22, ORANGE, true));
-        side.addView(text("Profil bot", 12, DIM, false));
+        LinearLayout sideHead = new LinearLayout(this);
+        sideHead.setOrientation(LinearLayout.HORIZONTAL);
+        sideHead.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout sideTitles = new LinearLayout(this);
+        sideTitles.setOrientation(LinearLayout.VERTICAL);
+        sideTitles.addView(text("MISI·KU", 22, ORANGE, true));
+        sideTitles.addView(text("Profil bot", 12, DIM, false));
+        sideHead.addView(sideTitles, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button closeBtn = new Button(this);
+        closeBtn.setText("✕");
+        closeBtn.setTextSize(20);
+        closeBtn.setTextColor(INK);
+        closeBtn.setBackgroundColor(SEL);
+        closeBtn.setOnClickListener(v -> setSidebar(false));
+        sideHead.addView(closeBtn, new LinearLayout.LayoutParams(
+                dp(52), dp(52)));
+        side.addView(sideHead);
         botList = new LinearLayout(this);
         botList.setOrientation(LinearLayout.VERTICAL);
         side.addView(botList);
@@ -189,6 +236,16 @@ public class MainActivity extends Activity implements RunService.LogListener {
         side.addView(text("Maks " + RunService.MAX_CONCURRENT
                 + " bot jalan bersamaan, sisanya antre.", 11, DIM, false));
 
+        sidebar.setOnTouchListener((v, e) -> {
+            if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                touchStartX = e.getX();
+            } else if (e.getAction() == MotionEvent.ACTION_UP
+                    && touchStartX - e.getX() > dp(64)) {
+                setSidebar(false);
+                return true;
+            }
+            return false;
+        });
         FrameLayout.LayoutParams sideLp = new FrameLayout.LayoutParams(
                 dp(264), FrameLayout.LayoutParams.MATCH_PARENT);
         sideLp.gravity = Gravity.START;
@@ -197,8 +254,17 @@ public class MainActivity extends Activity implements RunService.LogListener {
     }
 
     private void toggleSidebar() {
-        sidebarOpen = !sidebarOpen;
-        sidebar.setVisibility(sidebarOpen ? View.VISIBLE : View.GONE);
+        setSidebar(!sidebarOpen);
+    }
+
+    private void setSidebar(boolean open) {
+        sidebarOpen = open;
+        if (sidebar != null) {
+            sidebar.setVisibility(open ? View.VISIBLE : View.GONE);
+        }
+        if (scrim != null) {
+            scrim.setVisibility(open ? View.VISIBLE : View.GONE);
+        }
     }
 
     private JSONObject selectedBot() {
@@ -263,8 +329,7 @@ public class MainActivity extends Activity implements RunService.LogListener {
             item.setOnClickListener(v -> {
                 selectedId = id;
                 if (getResources().getDisplayMetrics().widthPixels < dp(600)) {
-                    sidebarOpen = false;
-                    sidebar.setVisibility(View.GONE);
+                    setSidebar(false);
                 }
                 refreshAll();
             });
@@ -437,8 +502,7 @@ public class MainActivity extends Activity implements RunService.LogListener {
                         saveBots();
                         if (getResources().getDisplayMetrics().widthPixels
                                 < dp(600)) {
-                            sidebarOpen = false;
-                            sidebar.setVisibility(View.GONE);
+                            setSidebar(false);
                         }
                         refreshAll();
                     } catch (Exception ignored) {
