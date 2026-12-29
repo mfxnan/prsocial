@@ -71,8 +71,8 @@ public class MainActivity extends Activity implements RunService.LogListener {
     private TextView logView;
     private ScrollView logScroll;
     private Button runStopBtn;
-    private EditText pageProxyIn;
-    private EditText targetIn, delayIn, restEveryIn, restMinutesIn, proxiesIn;
+    private EditText pageNameIn, pagePrIn, pageIgIn, pageProxyIn;
+    private EditText targetIn, delayIn, restEveryIn, restMinutesIn;
     private Spinner modeSpinner;
 
     @Override
@@ -185,43 +185,9 @@ public class MainActivity extends Activity implements RunService.LogListener {
         botList = new LinearLayout(this);
         botList.setOrientation(LinearLayout.VERTICAL);
         side.addView(botList);
-        side.addView(button("+ Tambah bot", ORANGE, v -> editBot(null)));
-        LinearLayout allRow = new LinearLayout(this);
-        allRow.addView(button("▶ Semua", OK, v -> {
-            saveSettings();
-            for (JSONObject bot : bots) startBot(bot);
-        }), weight());
-        allRow.addView(button("■ Stop semua", BAD, v -> stopAll()),
-                weight());
-        side.addView(allRow);
+        side.addView(button("+ Tambah bot", ORANGE, v -> addBot()));
         side.addView(text("Maks " + RunService.MAX_CONCURRENT
                 + " bot jalan bersamaan, sisanya antre.", 11, DIM, false));
-
-        side.addView(section("Pengaturan (semua bot)"));
-        targetIn = field(side, "Target harian (0 = tanpa batas)",
-                prefs.getString("target", "0"));
-        delayIn = field(side, "Jeda antar tugas detik (0 = acak 12-18)",
-                prefs.getString("delay", "0"));
-        restEveryIn = field(side, "Istirahat tiap berapa task",
-                prefs.getString("rest_every", "5"));
-        restMinutesIn = field(side, "Lama istirahat (menit)",
-                prefs.getString("rest_minutes", "10"));
-        side.addView(text("Jenis tugas bawaan", 12, DIM, false));
-        modeSpinner = new Spinner(this);
-        modeSpinner.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item, MODE_LABELS));
-        modeSpinner.setSelection(prefs.getInt("mode", 0));
-        side.addView(modeSpinner);
-
-        side.addView(section("Proxy pool"));
-        proxiesIn = new EditText(this);
-        proxiesIn.setHint("ip:port:user:pass\nsocks5://ip:port");
-        proxiesIn.setMinLines(3);
-        proxiesIn.setText(prefs.getString("proxies", ""));
-        side.addView(proxiesIn);
-        side.addView(text("Satu proxy hanya untuk satu bot. Proxy gagal "
-                + "istirahat 30 menit. Bot juga bisa punya proxy sendiri "
-                + "lewat Edit bot.", 11, DIM, false));
 
         FrameLayout.LayoutParams sideLp = new FrameLayout.LayoutParams(
                 dp(264), FrameLayout.LayoutParams.MATCH_PARENT);
@@ -315,8 +281,8 @@ public class MainActivity extends Activity implements RunService.LogListener {
             pageTitle.setText("MISI·KU");
             pageStatus.setText("belum ada bot");
             page.addView(text("Belum ada profil bot.\n\nTekan ☰ lalu "
-                    + "+ Tambah bot, tempel cookie platform + Instagram "
-                    + "bot itu. Setiap bot punya halaman dan log sendiri.",
+                    + "+ Tambah bot, cukup isi nama bot. Pengaturan "
+                    + "lainnya ada di halaman bot itu sendiri.",
                     14, DIM, false));
             statsView = null;
             logView = null;
@@ -331,7 +297,7 @@ public class MainActivity extends Activity implements RunService.LogListener {
         pageStatus.setText(state + " · mode "
                 + MODE_LABELS[modeIndexOf(bot)]
                 + (bot.optString("proxy").isEmpty()
-                        ? " · proxy dari pool" : " · proxy sendiri"));
+                        ? " · tanpa proxy" : " · proxy sendiri"));
 
         int[] s = stats.getOrDefault(id, new int[4]);
         statsView = text("Selesai " + s[0] + " · Feedback " + s[1]
@@ -340,40 +306,53 @@ public class MainActivity extends Activity implements RunService.LogListener {
         statCard.addView(statsView);
         page.addView(statCard);
 
-        // Proxy khusus bot ini, di halamannya sendiri (yang utama;
-        // pool di sidebar hanya cadangan bila field ini kosong).
-        LinearLayout proxyCard = card();
-        proxyCard.addView(text("Proxy " + name, 13, INK, true));
-        pageProxyIn = new EditText(this);
-        pageProxyIn.setHint("ip:port:user:pass / socks5://ip:port");
-        pageProxyIn.setText(bot.optString("proxy"));
-        pageProxyIn.setSingleLine(true);
-        proxyCard.addView(pageProxyIn);
-        proxyCard.addView(text("Kosong = ambil dari proxy pool sidebar. "
-                + "Berlaku saat bot dijalankan berikutnya.", 11, DIM, false));
-        proxyCard.addView(button("Simpan proxy bot ini", ORANGE, v -> {
-            try {
-                bot.put("proxy", pageProxyIn.getText().toString().trim());
-                saveBots();
-                Toast.makeText(this, "Proxy " + name + " tersimpan",
-                        Toast.LENGTH_SHORT).show();
-                refreshAll();
-            } catch (Exception ignored) {
-            }
+        // Semua pengaturan bot ini ada di halamannya sendiri.
+        LinearLayout setCard = card();
+        setCard.addView(text("Pengaturan " + name, 15, INK, true));
+        pageNameIn = dialogField(setCard, "Nama bot", name, 1);
+        pagePrIn = dialogField(setCard,
+                "Cookie platform (token=...; door=...)",
+                bot.optString("pr"), 2);
+        pageIgIn = dialogField(setCard,
+                "Cookie Instagram (sessionid=...; ds_user_id=...)",
+                bot.optString("ig"), 2);
+        pageProxyIn = dialogField(setCard,
+                "Proxy khusus bot ini (kosong = tanpa proxy)",
+                bot.optString("proxy"), 1);
+        targetIn = field(setCard, "Target harian (0 = tanpa batas)",
+                bot.optString("target", prefs.getString("target", "0")));
+        delayIn = field(setCard, "Jeda antar tugas detik (0 = acak 12-18)",
+                bot.optString("delay", prefs.getString("delay", "0")));
+        restEveryIn = field(setCard, "Istirahat tiap berapa task",
+                bot.optString("rest_every",
+                        prefs.getString("rest_every", "5")));
+        restMinutesIn = field(setCard, "Lama istirahat (menit)",
+                bot.optString("rest_minutes",
+                        prefs.getString("rest_minutes", "10")));
+        setCard.addView(text("Jenis tugas bot ini", 12, DIM, false));
+        modeSpinner = new Spinner(this);
+        modeSpinner.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, MODE_LABELS));
+        modeSpinner.setSelection(modeIndexOf(bot));
+        setCard.addView(modeSpinner);
+        setCard.addView(button("Simpan pengaturan bot ini", ORANGE, v -> {
+            saveBotSettings(bot);
+            Toast.makeText(this, "Pengaturan " + name + " tersimpan",
+                    Toast.LENGTH_SHORT).show();
+            refreshAll();
         }));
-        page.addView(proxyCard);
+        page.addView(setCard);
 
         LinearLayout row = new LinearLayout(this);
         runStopBtn = button(running ? "■ Stop bot ini" : "▶ Jalankan bot ini",
                 running ? BAD : OK, v -> {
                     if (running) stopBot(id);
                     else {
-                        saveSettings();
+                        saveBotSettings(bot);
                         startBot(bot);
                     }
                 });
         row.addView(runStopBtn, weight());
-        row.addView(button("✎ Edit", PURPLE, v -> editBot(bot)), weight());
         row.addView(button("🗑 Hapus", DIM, v -> confirmDelete(bot)),
                 weight());
         page.addView(row);
@@ -428,56 +407,82 @@ public class MainActivity extends Activity implements RunService.LogListener {
         return Math.max(0, Math.min(2, idx));
     }
 
-    private void editBot(JSONObject existing) {
-        ScrollView scroll = new ScrollView(this);
+    /** Tambah bot cukup input nama; sisanya di halaman bot itu. */
+    private void addBot() {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(20), dp(8), dp(20), dp(8));
-        scroll.addView(form);
-        EditText name = dialogField(form, "Nama bot",
-                existing == null ? "" : existing.optString("name"), 1);
-        EditText pr = dialogField(form, "Cookie platform (token=...; door=...)",
-                existing == null ? "" : existing.optString("pr"), 2);
-        EditText ig = dialogField(form,
-                "Cookie Instagram (sessionid=...; ds_user_id=...)",
-                existing == null ? "" : existing.optString("ig"), 2);
-        EditText proxy = dialogField(form,
-                "Proxy khusus bot ini (kosong = ambil dari pool)",
-                existing == null ? "" : existing.optString("proxy"), 1);
-        form.addView(text("Jenis tugas bot ini", 12, DIM, false));
-        Spinner mode = new Spinner(this);
-        mode.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item, MODE_LABELS));
-        mode.setSelection(existing == null
-                ? prefs.getInt("mode", 0) : modeIndexOf(existing));
-        form.addView(mode);
+        EditText name = dialogField(form, "Nama bot", "", 1);
         new AlertDialog.Builder(this)
-                .setTitle(existing == null ? "Tambah bot" : "Edit bot")
-                .setView(scroll)
-                .setPositiveButton("Simpan", (d, w) -> {
+                .setTitle("Tambah bot")
+                .setView(form)
+                .setPositiveButton("Tambah", (d, w) -> {
                     try {
-                        JSONObject bot = existing == null
-                                ? new JSONObject() : existing;
-                        if (existing == null) {
-                            bot.put("id", String.valueOf(
-                                    System.currentTimeMillis() % 100000000));
-                            bots.add(bot);
-                        }
-                        bot.put("name", name.getText().toString().trim()
-                                .isEmpty() ? "Bot " + bot.optString("id")
-                                : name.getText().toString().trim());
-                        bot.put("pr", pr.getText().toString().trim());
-                        bot.put("ig", ig.getText().toString().trim());
-                        bot.put("proxy", proxy.getText().toString().trim());
-                        bot.put("mode", mode.getSelectedItemPosition());
+                        JSONObject bot = new JSONObject();
+                        bot.put("id", String.valueOf(
+                                System.currentTimeMillis() % 100000000));
+                        String n = name.getText().toString().trim();
+                        bot.put("name", n.isEmpty()
+                                ? "Bot " + bot.optString("id") : n);
+                        bot.put("pr", "");
+                        bot.put("ig", "");
+                        bot.put("proxy", "");
+                        bot.put("mode", 0);
+                        bot.put("target", "0");
+                        bot.put("delay", "0");
+                        bot.put("rest_every", "5");
+                        bot.put("rest_minutes", "10");
+                        bots.add(bot);
                         selectedId = bot.optString("id");
                         saveBots();
+                        if (getResources().getDisplayMetrics().widthPixels
+                                < dp(600)) {
+                            sidebarOpen = false;
+                            sidebar.setVisibility(View.GONE);
+                        }
                         refreshAll();
                     } catch (Exception ignored) {
                     }
                 })
                 .setNegativeButton("Batal", null)
                 .show();
+    }
+
+    private void saveBotSettings(JSONObject bot) {
+        try {
+            if (pageNameIn != null) {
+                String n = pageNameIn.getText().toString().trim();
+                if (!n.isEmpty()) bot.put("name", n);
+            }
+            if (pagePrIn != null) {
+                bot.put("pr", pagePrIn.getText().toString().trim());
+            }
+            if (pageIgIn != null) {
+                bot.put("ig", pageIgIn.getText().toString().trim());
+            }
+            if (pageProxyIn != null) {
+                bot.put("proxy", pageProxyIn.getText().toString().trim());
+            }
+            if (targetIn != null) {
+                bot.put("target", targetIn.getText().toString().trim());
+            }
+            if (delayIn != null) {
+                bot.put("delay", delayIn.getText().toString().trim());
+            }
+            if (restEveryIn != null) {
+                bot.put("rest_every",
+                        restEveryIn.getText().toString().trim());
+            }
+            if (restMinutesIn != null) {
+                bot.put("rest_minutes",
+                        restMinutesIn.getText().toString().trim());
+            }
+            if (modeSpinner != null) {
+                bot.put("mode", modeSpinner.getSelectedItemPosition());
+            }
+            saveBots();
+        } catch (Exception ignored) {
+        }
     }
 
     private void confirmDelete(JSONObject bot) {
@@ -507,12 +512,12 @@ public class MainActivity extends Activity implements RunService.LogListener {
         i.putExtra("bot_id", bot.optString("id"));
         i.putExtra("pr_cookie", bot.optString("pr"));
         i.putExtra("ig_cookie", bot.optString("ig"));
-        i.putExtra("daily_target", parseInt(targetIn, 0));
-        i.putExtra("task_delay", parseDouble(delayIn, 0));
-        i.putExtra("rest_every", parseInt(restEveryIn, 5));
-        i.putExtra("rest_minutes", parseDouble(restMinutesIn, 10));
+        i.putExtra("daily_target", parseInt(bot.optString("target", "0"), 0));
+        i.putExtra("task_delay", parseDouble(bot.optString("delay", "0"), 0));
+        i.putExtra("rest_every", parseInt(bot.optString("rest_every", "5"), 5));
+        i.putExtra("rest_minutes", parseDouble(bot.optString("rest_minutes", "10"), 10));
         i.putExtra("task_mode", MODES[modeIndexOf(bot)]);
-        i.putExtra("proxies", proxiesIn.getText().toString());
+        i.putExtra("proxies", "");
         String ownProxy = bot.optString("proxy");
         if (bot.optString("id").equals(selectedId) && pageProxyIn != null) {
             ownProxy = pageProxyIn.getText().toString().trim();
@@ -549,15 +554,6 @@ public class MainActivity extends Activity implements RunService.LogListener {
         }
         states.put(id, "menghentikan…");
         refreshAll();
-    }
-
-    private void stopAll() {
-        Intent i = new Intent(this, RunService.class);
-        i.setAction("STOP_ALL");
-        try {
-            startService(i);
-        } catch (Throwable ignored) {
-        }
     }
 
     @Override
@@ -612,17 +608,6 @@ public class MainActivity extends Activity implements RunService.LogListener {
         JSONArray arr = new JSONArray();
         for (JSONObject bot : bots) arr.put(bot);
         prefs.edit().putString("bots", arr.toString()).apply();
-    }
-
-    private void saveSettings() {
-        prefs.edit()
-                .putString("target", targetIn.getText().toString())
-                .putString("delay", delayIn.getText().toString())
-                .putString("rest_every", restEveryIn.getText().toString())
-                .putString("rest_minutes", restMinutesIn.getText().toString())
-                .putString("proxies", proxiesIn.getText().toString())
-                .putInt("mode", modeSpinner.getSelectedItemPosition())
-                .apply();
     }
 
     // ------------------------------------------------------------- helpers
@@ -710,17 +695,17 @@ public class MainActivity extends Activity implements RunService.LogListener {
         return e;
     }
 
-    private int parseInt(EditText e, int fallback) {
+    private int parseInt(String v, int fallback) {
         try {
-            return Integer.parseInt(e.getText().toString().trim());
+            return Integer.parseInt(v.trim());
         } catch (Exception ex) {
             return fallback;
         }
     }
 
-    private double parseDouble(EditText e, double fallback) {
+    private double parseDouble(String v, double fallback) {
         try {
-            return Double.parseDouble(e.getText().toString().trim());
+            return Double.parseDouble(v.trim());
         } catch (Exception ex) {
             return fallback;
         }

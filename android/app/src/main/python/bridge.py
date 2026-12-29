@@ -1,9 +1,9 @@
 """Jembatan UI Android MISI·KU <-> mesin pr_social_follow (multi-bot).
 
 Tiap bot = satu akun IG + cookie platform sendiri, jalan di thread
-sendiri dengan aturan ritme/feedback->like yang sama. Proxy pool
-dibagi semua bot (satu proxy hanya untuk satu bot, thread-safe).
-Cookie dan proxies.txt hanya di folder privat aplikasi.
+sendiri dengan aturan ritme/feedback->like yang sama. Proxy khusus
+tiap bot dari halamannya sendiri, tanpa pool global.
+Cookie hanya di folder privat aplikasi.
 """
 import json
 import os
@@ -19,8 +19,6 @@ from pr_social_logging import redact_text, setup_logging
 _sessions = {}          # bot_id -> stop_evt
 _log_buffers = {}       # bot_id -> deque baris log KHUSUS bot itu
 _LOG_MAX = 500
-_pool = None
-_pool_key = None
 _lock = threading.Lock()
 
 
@@ -40,24 +38,6 @@ def _parse_cookie(raw):
             if k.strip():
                 out[k.strip()] = v.strip()
     return out
-
-
-def _shared_pool(workdir, proxies_text):
-    """Pool bersama semua bot; dimuat ulang bila daftar proxy berubah
-    dan tidak ada bot berjalan."""
-    global _pool, _pool_key
-    text = (proxies_text or "").strip()
-    with _lock:
-        if _pool is not None and _pool_key == text:
-            return _pool
-        if _sessions and _pool is not None:
-            return _pool  # jangan ganti pool di tengah jalan
-        proxies_path = os.path.join(workdir, "proxies.txt")
-        with open(proxies_path, "w") as f:
-            f.write(text + "\n")
-        _pool, _invalid = core.load_proxy_pool(proxies_path)
-        _pool_key = text
-        return _pool
 
 
 def stop(bot_id):
@@ -167,7 +147,7 @@ def _run_bot(bot_id, workdir, pr_cookie, ig_cookie, daily_target,
     except ValueError as e:
         emit(f"[fail] proxy tidak valid: {e}")
         return "proxy tidak valid"
-    pool = None if proxy else _shared_pool(workdir, proxies_text)
+    pool = None  # tanpa pool global: proxy khusus bot ini saja
 
     cfg = core.Config(
         token=pr["token"], door=pr["door"], accounts=[acc],
