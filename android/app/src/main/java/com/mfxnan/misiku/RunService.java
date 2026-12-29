@@ -7,6 +7,7 @@ import android.app.Service;
 import android.content.Intent;
 import android.os.Build;
 import android.os.IBinder;
+import android.content.pm.ServiceInfo;
 import android.os.PowerManager;
 
 import com.chaquo.python.PyObject;
@@ -47,8 +48,11 @@ public class RunService extends Service {
 
     public static class Callback {
         public void onLog(String botId, String line) {
-            LogListener l = listener;
-            if (l != null) l.onLog(botId, line);
+            try {
+                LogListener l = listener;
+                if (l != null) l.onLog(botId, line);
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -77,12 +81,29 @@ public class RunService extends Service {
                         Python.getInstance().getModule("bridge")
                                 .callAttr("stop_all");
                     }
-                } catch (Exception ignored) {
+                } catch (Throwable ignored) {
                 }
             }).start();
             return START_NOT_STICKY;
         }
-        startForeground(1, buildNotification());
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(1, buildNotification(),
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            } else {
+                startForeground(1, buildNotification());
+            }
+        } catch (Throwable e) {
+            // Jangan force close: laporkan ke log UI lalu berhenti rapi.
+            String botId0 = intent.getStringExtra("bot_id");
+            LogListener l = listener;
+            if (l != null) {
+                l.onLog(botId0, "[fail] gagal start service: " + e);
+                l.onState(botId0, "berhenti");
+            }
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         ensureWakeLock();
         String botId = intent.getStringExtra("bot_id");
         synchronized (runningBots) {
@@ -122,9 +143,17 @@ public class RunService extends Service {
                 bridge.callAttr("run_bot", botId, workdir, pr, ig, target,
                         delay, restEvery, restMinutes, mode, proxies,
                         singleProxy, new Callback());
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 LogListener l = listener;
-                if (l != null) l.onLog(botId, "[fail] " + e.getMessage());
+                if (l != null) {
+                    String msg = e.getMessage();
+                    l.onLog(botId, "[fail] " + e.getClass().getSimpleName()
+                            + (msg == null ? "" : ": " + msg));
+                    for (StackTraceElement el : e.getStackTrace()) {
+                        l.onLog(botId, "    at " + el);
+                        break;
+                    }
+                }
             } finally {
                 synchronized (runningBots) {
                     runningBots.remove(botId);
@@ -177,7 +206,7 @@ public class RunService extends Service {
                     Python.getInstance().getModule("bridge")
                             .callAttr("stop", botId);
                 }
-            } catch (Exception ignored) {
+            } catch (Throwable ignored) {
             }
         }).start();
     }

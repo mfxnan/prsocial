@@ -116,7 +116,7 @@ PYEOF
   --manifest app/src/main/AndroidManifest.xml \
   --java "$WORK/classes" -A "$WORK/assets" \
   --min-sdk-version 24 --target-sdk-version 34 \
-  --version-code 1 --version-name 1.0 "$WORK/res.zip"
+  --version-code 2 --version-name 1.1 "$WORK/res.zip"
 
 # --- java -> dex ---
 find app/src/main/java "$WORK/classes" -name "*.java" > "$WORK/sources.txt"
@@ -128,12 +128,12 @@ find app/src/main/java "$WORK/classes" -name "*.java" > "$WORK/sources.txt"
 # --- gabung dex + lib ke apk, align, sign ---
 cd "$WORK"
 zip -q unsigned.apk -j dex/classes.dex
-zip -q -r unsigned.apk lib
-"$BT/zipalign" -f 4 unsigned.apk aligned.apk
+zip -q -0 -r unsigned.apk lib
+"$BT/zipalign" -f -p 4 unsigned.apk aligned.apk
 KEYSTORE=${MISIKU_KEYSTORE:-$HOME/workspace/rea/targets/prsocial/signing/misiku.keystore}
 PASS=$(cat "${MISIKU_KEYSTORE_PASSWORD_FILE:-$HOME/workspace/rea/targets/prsocial/signing/keystore-password.txt}")
 "$BT/apksigner" sign --ks "$KEYSTORE" --ks-key-alias misiku \
   --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
-  --out "$ROOT/misiku-v1.0.apk" aligned.apk
-"$BT/apksigner" verify --print-certs "$ROOT/misiku-v1.0.apk" | head -3
-ls -la "$ROOT/misiku-v1.0.apk"
+  --out "$ROOT/misiku-v1.1.apk" aligned.apk
+"$BT/apksigner" verify --print-certs "$ROOT/misiku-v1.1.apk" | head -3
+ls -la "$ROOT/misiku-v1.1.apk"

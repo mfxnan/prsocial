@@ -10,6 +10,7 @@ import os
 import queue
 import re
 import threading
+import traceback
 
 import pr_social_follow as core
 from pr_social_logging import redact_text, setup_logging
@@ -73,7 +74,26 @@ def stop_all():
 def run_bot(bot_id, workdir, pr_cookie, ig_cookie, daily_target,
             task_delay, rest_every, rest_minutes, task_mode,
             proxies_text, single_proxy, callback):
-    """Blocking per bot; jalankan dari thread latar Java."""
+    """Blocking per bot; jalankan dari thread latar Java.
+    Semua error ditangkap dan dikirim ke log UI, tidak pernah
+    melempar keluar (yang bisa membunuh aplikasi)."""
+    try:
+        return _run_bot(bot_id, workdir, pr_cookie, ig_cookie,
+                        daily_target, task_delay, rest_every,
+                        rest_minutes, task_mode, proxies_text,
+                        single_proxy, callback)
+    except Exception:
+        try:
+            callback.onLog(str(bot_id), "[fail] error bot:\n"
+                           + redact_text(traceback.format_exc()))
+        except Exception:
+            pass
+        return "error"
+
+
+def _run_bot(bot_id, workdir, pr_cookie, ig_cookie, daily_target,
+             task_delay, rest_every, rest_minutes, task_mode,
+             proxies_text, single_proxy, callback):
     bot_id = str(bot_id)
     os.makedirs(workdir, exist_ok=True)
     setup_logging(log_file=os.path.join(workdir, "pr_social_debug.log"),
@@ -125,9 +145,14 @@ def run_bot(bot_id, workdir, pr_cookie, ig_cookie, daily_target,
     stop_evt = threading.Event()
     with _lock:
         _sessions[bot_id] = stop_evt
-    worker = threading.Thread(
-        target=core.run_executor, args=(cfg, log_q, stats, stop_evt),
-        daemon=True)
+    def _worker():
+        try:
+            core.run_executor(cfg, log_q, stats, stop_evt)
+        except Exception:
+            log_q.put("[fail] error executor:\n"
+                      + redact_text(traceback.format_exc()))
+
+    worker = threading.Thread(target=_worker, daemon=True)
     worker.start()
     try:
         while worker.is_alive():

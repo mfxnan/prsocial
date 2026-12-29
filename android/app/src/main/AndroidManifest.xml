@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Wajib Android 14+ untuk foregroundServiceType=dataSync;
+         tanpa ini startForeground melempar SecurityException (force close). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
@@ -14,6 +17,7 @@
         android:label="MISI·KU"
         android:supportsRtl="true"
         android:theme="@style/Theme.MisiKu"
+        android:extractNativeLibs="true"
         android:usesCleartextTraffic="false">
 
         <activity

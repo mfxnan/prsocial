@@ -62,11 +62,43 @@ public class MainActivity extends Activity implements RunService.LogListener {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("misiku", MODE_PRIVATE);
+        installCrashHandler();
+        if (android.os.Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(
+                        android.Manifest.permission.POST_NOTIFICATIONS)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{
+                    android.Manifest.permission.POST_NOTIFICATIONS}, 1);
+        }
         loadBots();
         RunService.listener = this;
         setContentView(buildUi());
         refreshBotList();
         showSelectedLog();
+        String crash = prefs.getString("last_crash", "");
+        if (!crash.isEmpty() && selectedId != null) {
+            onLog(selectedId, "[crash sebelumnya] " + crash);
+            prefs.edit().remove("last_crash").apply();
+        }
+    }
+
+    private void installCrashHandler() {
+        final Thread.UncaughtExceptionHandler prev =
+                Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            try {
+                StringBuilder sb = new StringBuilder();
+                sb.append(e);
+                for (StackTraceElement el : e.getStackTrace()) {
+                    sb.append("\n    at ").append(el);
+                    if (sb.length() > 1500) break;
+                }
+                getSharedPreferences("misiku", MODE_PRIVATE).edit()
+                        .putString("last_crash", sb.toString()).commit();
+            } catch (Throwable ignored) {
+            }
+            if (prev != null) prev.uncaughtException(t, e);
+        });
     }
 
     @Override
@@ -114,7 +146,10 @@ public class MainActivity extends Activity implements RunService.LogListener {
         row.addView(button("■ Stop semua", BAD, v -> {
             Intent i = new Intent(this, RunService.class);
             i.setAction("STOP_ALL");
-            startService(i);
+            try {
+                startService(i);
+            } catch (Throwable ignored) {
+            }
         }), weight());
         root.addView(row);
         root.addView(text("Maks " + RunService.MAX_CONCURRENT
@@ -274,10 +309,16 @@ public class MainActivity extends Activity implements RunService.LogListener {
         i.putExtra("proxies", proxiesIn.getText().toString());
         i.putExtra("single_proxy", "");
         states.put(bot.optString("id"), "menyiapkan…");
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
-            startForegroundService(i);
-        } else {
-            startService(i);
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                startForegroundService(i);
+            } else {
+                startService(i);
+            }
+        } catch (Throwable e) {
+            states.put(bot.optString("id"), "berhenti");
+            onLog(bot.optString("id"),
+                    "[fail] gagal menjalankan bot: " + e);
         }
         refreshBotList();
     }
@@ -286,7 +327,11 @@ public class MainActivity extends Activity implements RunService.LogListener {
         Intent i = new Intent(this, RunService.class);
         i.setAction("STOP");
         i.putExtra("bot_id", id);
-        startService(i);
+        try {
+            startService(i);
+        } catch (Throwable e) {
+            onLog(id, "[fail] gagal stop bot: " + e);
+        }
         states.put(id, "menghentikan…");
         refreshBotList();
     }
