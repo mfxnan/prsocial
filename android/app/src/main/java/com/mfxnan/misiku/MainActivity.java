@@ -373,17 +373,22 @@ public class MainActivity extends Activity implements RunService.LogListener {
 
         // Semua pengaturan bot ini ada di halamannya sendiri.
         LinearLayout setCard = card();
-        setCard.addView(text("Pengaturan " + name, 15, INK, true));
+        setCard.addView(text("⚙ Pengaturan bot", 16, INK, true));
+        setCard.addView(text("Semua setting bot ini di sini. Tambah bot "
+                + "cukup nama; cookie diisi di Pengaturan ini.", 11, DIM, false));
         pageNameIn = dialogField(setCard, "Nama bot", name, 1);
+        setCard.addView(section("🍪 Cookie akun bot ini"));
         pagePrIn = dialogField(setCard,
                 "Cookie platform (token=...; door=...)",
                 bot.optString("pr"), 2);
         pageIgIn = dialogField(setCard,
                 "Cookie Instagram (sessionid=...; ds_user_id=...)",
                 bot.optString("ig"), 2);
+        setCard.addView(section("🌐 Proxy bot ini"));
         pageProxyIn = dialogField(setCard,
                 "Proxy khusus bot ini (kosong = tanpa proxy)",
                 bot.optString("proxy"), 1);
+        setCard.addView(section("⏱ Ritme bot ini"));
         targetIn = field(setCard, "Target harian (0 = tanpa batas)",
                 bot.optString("target", prefs.getString("target", "0")));
         delayIn = field(setCard, "Jeda antar tugas detik (0 = acak 12-18)",
@@ -394,7 +399,8 @@ public class MainActivity extends Activity implements RunService.LogListener {
         restMinutesIn = field(setCard, "Lama istirahat (menit)",
                 bot.optString("rest_minutes",
                         prefs.getString("rest_minutes", "10")));
-        setCard.addView(text("Jenis tugas bot ini", 12, DIM, false));
+        setCard.addView(section("🎯 Tugas bot ini"));
+        setCard.addView(text("Jenis tugas", 12, DIM, false));
         modeSpinner = new Spinner(this);
         modeSpinner.setAdapter(new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_dropdown_item, MODE_LABELS));
@@ -414,7 +420,16 @@ public class MainActivity extends Activity implements RunService.LogListener {
                     if (running) stopBot(id);
                     else {
                         saveBotSettings(bot);
-                        startBot(bot);
+                        if (bot.optString("pr").isEmpty()
+                                || bot.optString("ig").isEmpty()) {
+                            Toast.makeText(this, "Isi cookie dulu di "
+                                    + "⚙ Pengaturan bot di atas",
+                                    Toast.LENGTH_LONG).show();
+                            onLog(id, "[info] cookie belum diisi — "
+                                    + "isi di Pengaturan bot ini");
+                        } else {
+                            startBot(bot);
+                        }
                     }
                 });
         row.addView(runStopBtn, weight());
