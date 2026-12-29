@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.net.Uri;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -40,15 +41,19 @@ import java.util.Map;
  */
 public class MainActivity extends Activity implements RunService.LogListener {
 
-    private static final int ORANGE = Color.parseColor("#F97316");
-    private static final int PURPLE = Color.parseColor("#A855F7");
-    private static final int BG = Color.parseColor("#FFF7ED");
-    private static final int CARD = Color.WHITE;
-    private static final int INK = Color.parseColor("#1F2937");
-    private static final int DIM = Color.parseColor("#6B7280");
-    private static final int OK = Color.parseColor("#16A34A");
-    private static final int BAD = Color.parseColor("#DC2626");
-    private static final int SEL = Color.parseColor("#FFEDD5");
+    // Palet modern minimalis: charcoal gelap + aksen oranye tunggal.
+    private static final int ORANGE = Color.parseColor("#FF7A1A");
+    private static final int PURPLE = Color.parseColor("#2A3441");
+    private static final int BG = Color.parseColor("#0E1319");
+    private static final int CARD = Color.parseColor("#171E27");
+    private static final int SURFACE = Color.parseColor("#1E2733");
+    private static final int LINE = Color.parseColor("#2A3441");
+    private static final int INK = Color.parseColor("#F3F6FA");
+    private static final int DIM = Color.parseColor("#93A1B3");
+    private static final int OK = Color.parseColor("#2FBF71");
+    private static final int BAD = Color.parseColor("#E5484D");
+    private static final int SEL = Color.parseColor("#2A2118");
+    private static final String APP_VERSION = "1.7";
     private static final String[] MODE_LABELS =
             {"follow + like", "follow saja", "like saja"};
     private static final String[] MODES = {"both", "follow", "like"};
@@ -62,6 +67,8 @@ public class MainActivity extends Activity implements RunService.LogListener {
     private final Map<String, String> states = new HashMap<>();
     private String selectedId = null;
     private boolean sidebarOpen = true;
+    private boolean settingsOpen = false;
+    private LinearLayout settingsCard;
 
     private LinearLayout sidebar;
     private View scrim;
@@ -148,25 +155,38 @@ public class MainActivity extends Activity implements RunService.LogListener {
         LinearLayout topbar = new LinearLayout(this);
         topbar.setOrientation(LinearLayout.HORIZONTAL);
         topbar.setGravity(Gravity.CENTER_VERTICAL);
-        topbar.setPadding(dp(10), dp(8), dp(14), dp(8));
-        GradientDrawable grad = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{ORANGE, PURPLE});
-        topbar.setBackground(grad);
+        topbar.setPadding(dp(8), dp(10), dp(12), dp(10));
+        topbar.setBackgroundColor(BG);
         Button burger = new Button(this);
         burger.setText("☰");
         burger.setTextSize(20);
-        burger.setTextColor(Color.WHITE);
+        burger.setTextColor(INK);
         burger.setBackgroundColor(Color.TRANSPARENT);
         burger.setOnClickListener(v -> toggleSidebar());
         topbar.addView(burger);
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
-        pageTitle = text("MISI·KU", 20, Color.WHITE, true);
-        pageStatus = text("pilih bot di sidebar", 12, Color.WHITE, false);
+        pageTitle = text("MISI·KU", 19, INK, true);
+        pageStatus = text("pilih bot di sidebar", 12, DIM, false);
         titles.addView(pageTitle);
         titles.addView(pageStatus);
-        topbar.addView(titles);
+        topbar.addView(titles, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button gear = new Button(this);
+        gear.setText("⚙");
+        gear.setTextSize(20);
+        gear.setTextColor(settingsOpen ? ORANGE : DIM);
+        gear.setBackgroundColor(Color.TRANSPARENT);
+        gear.setContentDescription("Pengaturan bot");
+        gear.setOnClickListener(v -> {
+            settingsOpen = !settingsOpen;
+            if (settingsCard != null) {
+                settingsCard.setVisibility(
+                        settingsOpen ? View.VISIBLE : View.GONE);
+            }
+            gear.setTextColor(settingsOpen ? ORANGE : DIM);
+        });
+        topbar.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
         content.addView(topbar);
 
         ScrollView pageScroll = new ScrollView(this);
@@ -201,7 +221,7 @@ public class MainActivity extends Activity implements RunService.LogListener {
         // ---- sidebar profil bot (bisa disembunyikan) ----
         sidebar = new LinearLayout(this);
         sidebar.setOrientation(LinearLayout.VERTICAL);
-        sidebar.setBackgroundColor(Color.WHITE);
+        sidebar.setBackgroundColor(Color.parseColor("#121922"));
         sidebar.setElevation(dp(8));
         ScrollView sideScroll = new ScrollView(this);
         LinearLayout side = new LinearLayout(this);
@@ -216,7 +236,7 @@ public class MainActivity extends Activity implements RunService.LogListener {
         sideHead.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout sideTitles = new LinearLayout(this);
         sideTitles.setOrientation(LinearLayout.VERTICAL);
-        sideTitles.addView(text("MISI·KU", 22, ORANGE, true));
+        sideTitles.addView(text("MISI·KU", 21, INK, true));
         sideTitles.addView(text("Profil bot", 12, DIM, false));
         sideHead.addView(sideTitles, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -224,7 +244,7 @@ public class MainActivity extends Activity implements RunService.LogListener {
         closeBtn.setText("✕");
         closeBtn.setTextSize(20);
         closeBtn.setTextColor(INK);
-        closeBtn.setBackgroundColor(SEL);
+        closeBtn.setBackgroundColor(Color.TRANSPARENT);
         closeBtn.setOnClickListener(v -> setSidebar(false));
         sideHead.addView(closeBtn, new LinearLayout.LayoutParams(
                 dp(52), dp(52)));
@@ -235,6 +255,23 @@ public class MainActivity extends Activity implements RunService.LogListener {
         side.addView(button("+ Tambah bot", ORANGE, v -> addBot()));
         side.addView(text("Maks " + RunService.MAX_CONCURRENT
                 + " bot jalan bersamaan, sisanya antre.", 11, DIM, false));
+        // Pojok bawah sidebar: info / tentang + cek update.
+        LinearLayout aboutBar = new LinearLayout(this);
+        aboutBar.setOrientation(LinearLayout.HORIZONTAL);
+        aboutBar.setGravity(Gravity.CENTER_VERTICAL);
+        aboutBar.setPadding(dp(14), dp(10), dp(14), dp(14));
+        Button aboutBtn = new Button(this);
+        aboutBtn.setText("ⓘ");
+        aboutBtn.setTextSize(20);
+        aboutBtn.setTextColor(DIM);
+        aboutBtn.setBackgroundColor(Color.TRANSPARENT);
+        aboutBtn.setContentDescription("Tentang dan cek update");
+        aboutBtn.setOnClickListener(v -> showAbout());
+        aboutBar.addView(aboutBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView aboutLabel = text("Tentang · v" + APP_VERSION, 12, DIM, false);
+        aboutLabel.setOnClickListener(v -> showAbout());
+        aboutBar.addView(aboutLabel);
+        sidebar.addView(aboutBar);
 
         sidebar.setOnTouchListener((v, e) -> {
             if (e.getAction() == MotionEvent.ACTION_DOWN) {
@@ -299,7 +336,7 @@ public class MainActivity extends Activity implements RunService.LogListener {
             GradientDrawable bg = new GradientDrawable();
             bg.setColor(id.equals(selectedId) ? SEL : CARD);
             bg.setCornerRadius(dp(12));
-            bg.setStroke(dp(1), Color.parseColor("#FED7AA"));
+            bg.setStroke(dp(1), id.equals(selectedId) ? ORANGE : LINE);
             item.setBackground(bg);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -328,6 +365,7 @@ public class MainActivity extends Activity implements RunService.LogListener {
             item.addView(col);
             item.setOnClickListener(v -> {
                 selectedId = id;
+                settingsOpen = false;
                 if (getResources().getDisplayMetrics().widthPixels < dp(600)) {
                     setSidebar(false);
                 }
@@ -373,22 +411,24 @@ public class MainActivity extends Activity implements RunService.LogListener {
 
         // Semua pengaturan bot ini ada di halamannya sendiri.
         LinearLayout setCard = card();
+        settingsCard = setCard;
+        setCard.setVisibility(settingsOpen ? View.VISIBLE : View.GONE);
         setCard.addView(text("⚙ Pengaturan bot", 16, INK, true));
         setCard.addView(text("Semua setting bot ini di sini. Tambah bot "
                 + "cukup nama; cookie diisi di Pengaturan ini.", 11, DIM, false));
         pageNameIn = dialogField(setCard, "Nama bot", name, 1);
-        setCard.addView(section("🍪 Cookie akun bot ini"));
+        setCard.addView(section("Cookie akun bot ini"));
         pagePrIn = dialogField(setCard,
                 "Cookie platform (token=...; door=...)",
                 bot.optString("pr"), 2);
         pageIgIn = dialogField(setCard,
                 "Cookie Instagram (sessionid=...; ds_user_id=...)",
                 bot.optString("ig"), 2);
-        setCard.addView(section("🌐 Proxy bot ini"));
+        setCard.addView(section("Proxy bot ini"));
         pageProxyIn = dialogField(setCard,
                 "Proxy khusus bot ini (kosong = tanpa proxy)",
                 bot.optString("proxy"), 1);
-        setCard.addView(section("⏱ Ritme bot ini"));
+        setCard.addView(section("Ritme bot ini"));
         targetIn = field(setCard, "Target harian (0 = tanpa batas)",
                 bot.optString("target", prefs.getString("target", "0")));
         delayIn = field(setCard, "Jeda antar tugas detik (0 = acak 12-18)",
@@ -399,7 +439,7 @@ public class MainActivity extends Activity implements RunService.LogListener {
         restMinutesIn = field(setCard, "Lama istirahat (menit)",
                 bot.optString("rest_minutes",
                         prefs.getString("rest_minutes", "10")));
-        setCard.addView(section("🎯 Tugas bot ini"));
+        setCard.addView(section("Tugas bot ini"));
         setCard.addView(text("Jenis tugas", 12, DIM, false));
         modeSpinner = new Spinner(this);
         modeSpinner.setAdapter(new ArrayAdapter<>(this,
@@ -408,6 +448,7 @@ public class MainActivity extends Activity implements RunService.LogListener {
         setCard.addView(modeSpinner);
         setCard.addView(button("Simpan pengaturan bot ini", ORANGE, v -> {
             saveBotSettings(bot);
+            settingsOpen = false;
             Toast.makeText(this, "Pengaturan " + name + " tersimpan",
                     Toast.LENGTH_SHORT).show();
             refreshAll();
@@ -422,8 +463,10 @@ public class MainActivity extends Activity implements RunService.LogListener {
                         saveBotSettings(bot);
                         if (bot.optString("pr").isEmpty()
                                 || bot.optString("ig").isEmpty()) {
+                            settingsOpen = true;
+                            refreshAll();
                             Toast.makeText(this, "Isi cookie dulu di "
-                                    + "⚙ Pengaturan bot di atas",
+                                    + "⚙ Pengaturan bot",
                                     Toast.LENGTH_LONG).show();
                             onLog(id, "[info] cookie belum diisi — "
                                     + "isi di Pengaturan bot ini");
@@ -438,7 +481,7 @@ public class MainActivity extends Activity implements RunService.LogListener {
         page.addView(row);
 
         page.addView(section("Log " + name));
-        logView = text("", 11, INK, false);
+        logView = text("", 11, Color.parseColor("#C9D6E3"), false);
         logView.setTypeface(Typeface.MONOSPACE);
         logView.setTextIsSelectable(true);
         logScroll = new ScrollView(this);
@@ -448,7 +491,7 @@ public class MainActivity extends Activity implements RunService.LogListener {
         page.addView(logScroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(420)));
         LinearLayout logRow = new LinearLayout(this);
-        logRow.addView(button("📋 Copy log bot ini", PURPLE, v -> {
+        logRow.addView(button("📋 Copy log bot ini", SURFACE, v -> {
             ClipboardManager cm = (ClipboardManager)
                     getSystemService(CLIPBOARD_SERVICE);
             StringBuilder sb = logs.get(id);
@@ -493,7 +536,7 @@ public class MainActivity extends Activity implements RunService.LogListener {
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(20), dp(8), dp(20), dp(8));
         EditText name = dialogField(form, "Nama bot", "", 1);
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("Tambah bot")
                 .setView(form)
                 .setPositiveButton("Tambah", (d, w) -> {
@@ -565,7 +608,7 @@ public class MainActivity extends Activity implements RunService.LogListener {
     }
 
     private void confirmDelete(JSONObject bot) {
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("Hapus bot?")
                 .setMessage(bot.optString("name")
                         + " dan log-nya dihapus dari daftar.")
@@ -713,14 +756,14 @@ public class MainActivity extends Activity implements RunService.LogListener {
         GradientDrawable g = new GradientDrawable();
         g.setColor(CARD);
         g.setCornerRadius(dp(14));
-        g.setStroke(dp(1), Color.parseColor("#FED7AA"));
+        g.setStroke(dp(1), LINE);
         return g;
     }
 
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(14), dp(12), dp(14), dp(12));
+        c.setPadding(dp(16), dp(14), dp(16), dp(14));
         c.setBackground(cardBg());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -733,10 +776,14 @@ public class MainActivity extends Activity implements RunService.LogListener {
     private Button button(String label, int color, View.OnClickListener cb) {
         Button b = new Button(this);
         b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(14);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setPadding(dp(14), dp(10), dp(14), dp(10));
         b.setTextColor(Color.WHITE);
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
-        g.setCornerRadius(dp(12));
+        g.setCornerRadius(dp(14));
         b.setBackground(g);
         b.setOnClickListener(cb);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -756,8 +803,7 @@ public class MainActivity extends Activity implements RunService.LogListener {
 
     private EditText field(LinearLayout parent, String label, String value) {
         parent.addView(text(label, 12, DIM, false));
-        EditText e = new EditText(this);
-        e.setText(value);
+        EditText e = styledInput(value);
         e.setInputType(InputType.TYPE_CLASS_NUMBER
                 | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         parent.addView(e);
@@ -767,11 +813,108 @@ public class MainActivity extends Activity implements RunService.LogListener {
     private EditText dialogField(LinearLayout parent, String label,
                                  String value, int lines) {
         parent.addView(text(label, 12, DIM, false));
-        EditText e = new EditText(this);
-        e.setText(value);
+        EditText e = styledInput(value);
         e.setMinLines(lines);
         parent.addView(e);
         return e;
+    }
+
+    private EditText styledInput(String value) {
+        EditText e = new EditText(this);
+        e.setText(value);
+        e.setTextSize(14);
+        e.setTextColor(INK);
+        e.setHintTextColor(DIM);
+        e.setPadding(dp(12), dp(10), dp(12), dp(10));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(SURFACE);
+        g.setCornerRadius(dp(12));
+        g.setStroke(dp(1), LINE);
+        e.setBackground(g);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(4);
+        lp.bottomMargin = dp(10);
+        e.setLayoutParams(lp);
+        return e;
+    }
+
+    /** Tentang + cek update dari GitHub Release mfxnan/prsocial. */
+    private void showAbout() {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), dp(8), dp(20), dp(8));
+        form.addView(text("MISI·KU v" + APP_VERSION, 17, INK, true));
+        form.addView(text("Panel misi Instagram multi-bot. "
+                + "Tiap bot halaman, log, dan proxy sendiri.", 13, DIM, false));
+        TextView status = text("Versi sekarang: v" + APP_VERSION, 13, DIM, false);
+        status.setPadding(0, dp(14), 0, dp(6));
+        form.addView(status);
+        final String[] downloadUrl = {null};
+        Button download = button("Unduh update", OK, v -> {
+            if (downloadUrl[0] != null) {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse(downloadUrl[0])));
+            }
+        });
+        download.setVisibility(View.GONE);
+        Button check = button("Cek update", ORANGE, v -> {
+            status.setText("Mengecek release terbaru…");
+            new Thread(() -> {
+                try {
+                    java.net.HttpURLConnection c = (java.net.HttpURLConnection)
+                            new java.net.URL("https://api.github.com/repos/"
+                                    + "mfxnan/prsocial/releases/latest")
+                                    .openConnection();
+                    c.setRequestProperty("Accept", "application/vnd.github+json");
+                    c.setConnectTimeout(10000);
+                    c.setReadTimeout(10000);
+                    java.io.BufferedReader r = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(c.getInputStream()));
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = r.readLine()) != null) sb.append(line);
+                    JSONObject rel = new JSONObject(sb.toString());
+                    String tag = rel.optString("tag_name", "");
+                    String latest = tag.replaceFirst("^v", "");
+                    JSONArray assets = rel.optJSONArray("assets");
+                    String apk = null;
+                    if (assets != null) {
+                        for (int i = 0; i < assets.length(); i++) {
+                            JSONObject a = assets.getJSONObject(i);
+                            if (a.optString("name").endsWith(".apk")) {
+                                apk = a.optString("browser_download_url");
+                            }
+                        }
+                    }
+                    final String fLatest = latest;
+                    final String fApk = apk;
+                    handler.post(() -> {
+                        boolean newer = !fLatest.isEmpty()
+                                && !fLatest.equals(APP_VERSION);
+                        status.setText("Versi sekarang: v" + APP_VERSION
+                                + "\nVersi terbaru: v" + fLatest
+                                + (newer ? " — update tersedia"
+                                        : " — sudah terbaru"));
+                        downloadUrl[0] = fApk;
+                        download.setVisibility(newer && fApk != null
+                                ? View.VISIBLE : View.GONE);
+                    });
+                } catch (Exception e) {
+                    handler.post(() -> status.setText(
+                            "Gagal cek update: " + e.getMessage()));
+                }
+            }).start();
+        });
+        form.addView(check);
+        form.addView(download);
+        new AlertDialog.Builder(this,
+                android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("ⓘ Tentang")
+                .setView(form)
+                .setPositiveButton("Tutup", null)
+                .show();
     }
 
     private int parseInt(String v, int fallback) {
