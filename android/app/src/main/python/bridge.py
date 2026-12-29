@@ -7,6 +7,7 @@ Cookie dan proxies.txt hanya di folder privat aplikasi.
 """
 import json
 import os
+import collections
 import queue
 import re
 import threading
@@ -16,6 +17,8 @@ import pr_social_follow as core
 from pr_social_logging import redact_text, setup_logging
 
 _sessions = {}          # bot_id -> stop_evt
+_log_buffers = {}       # bot_id -> deque baris log KHUSUS bot itu
+_LOG_MAX = 500
 _pool = None
 _pool_key = None
 _lock = threading.Lock()
@@ -71,6 +74,25 @@ def stop_all():
         evt.set()
 
 
+def get_log(bot_id):
+    """Log khusus satu bot (tidak tercampur bot lain)."""
+    with _lock:
+        buf = _log_buffers.get(str(bot_id))
+        return "\n".join(buf) if buf else ""
+
+
+def clear_log(bot_id):
+    with _lock:
+        _log_buffers.pop(str(bot_id), None)
+
+
+def _append_log(bot_id, line):
+    with _lock:
+        buf = _log_buffers.setdefault(
+            str(bot_id), collections.deque(maxlen=_LOG_MAX))
+        buf.append(line)
+
+
 def run_bot(bot_id, workdir, pr_cookie, ig_cookie, daily_target,
             task_delay, rest_every, rest_minutes, task_mode,
             proxies_text, single_proxy, callback):
@@ -96,12 +118,27 @@ def _run_bot(bot_id, workdir, pr_cookie, ig_cookie, daily_target,
              proxies_text, single_proxy, callback):
     bot_id = str(bot_id)
     os.makedirs(workdir, exist_ok=True)
-    setup_logging(log_file=os.path.join(workdir, "pr_social_debug.log"),
-                  console=False)
+    global _logging_ready
+    with _lock:
+        if not globals().get("_logging_ready"):
+            setup_logging(
+                log_file=os.path.join(workdir, "pr_social_debug.log"),
+                console=False)
+            _logging_ready = True
+
+    bot_log_file = os.path.join(workdir, "bots", bot_id, "bot.log")
 
     def emit(msg):
+        line = redact_text(str(msg))
+        _append_log(bot_id, line)
         try:
-            callback.onLog(bot_id, redact_text(str(msg)))
+            os.makedirs(os.path.dirname(bot_log_file), exist_ok=True)
+            with open(bot_log_file, "a") as f:
+                f.write(line + "\n")
+        except Exception:
+            pass
+        try:
+            callback.onLog(bot_id, line)
         except Exception:
             pass
 

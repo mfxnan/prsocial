@@ -18,10 +18,12 @@ import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -31,7 +33,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** MISI·KU Android: banyak bot sekaligus, tiap bot cookie+proxy sendiri. */
+/**
+ * MISI·KU Android: sidebar daftar profil bot, tiap bot halaman sendiri
+ * dengan statistik dan log khusus bot itu (tidak tercampur).
+ */
 public class MainActivity extends Activity implements RunService.LogListener {
 
     private static final int ORANGE = Color.parseColor("#F97316");
@@ -42,19 +47,31 @@ public class MainActivity extends Activity implements RunService.LogListener {
     private static final int DIM = Color.parseColor("#6B7280");
     private static final int OK = Color.parseColor("#16A34A");
     private static final int BAD = Color.parseColor("#DC2626");
+    private static final int SEL = Color.parseColor("#FFEDD5");
+    private static final String[] MODE_LABELS =
+            {"follow + like", "follow saja", "like saja"};
+    private static final String[] MODES = {"both", "follow", "like"};
 
     private SharedPreferences prefs;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<JSONObject> bots = new ArrayList<>();
+    /** Log terpisah per bot_id, tidak pernah dicampur. */
     private final Map<String, StringBuilder> logs = new HashMap<>();
-    private final Map<String, int[]> stats = new HashMap<>(); // done,feedback,fail,skip
+    private final Map<String, int[]> stats = new HashMap<>();
     private final Map<String, String> states = new HashMap<>();
     private String selectedId = null;
+    private boolean sidebarOpen = true;
 
+    private LinearLayout sidebar;
     private LinearLayout botList;
-    private TextView logView;
+    private LinearLayout page;
+    private TextView pageTitle;
+    private TextView pageStatus;
     private TextView statsView;
+    private TextView logView;
     private ScrollView logScroll;
+    private Button runStopBtn;
+    private EditText pageProxyIn;
     private EditText targetIn, delayIn, restEveryIn, restMinutesIn, proxiesIn;
     private Spinner modeSpinner;
 
@@ -73,8 +90,7 @@ public class MainActivity extends Activity implements RunService.LogListener {
         loadBots();
         RunService.listener = this;
         setContentView(buildUi());
-        refreshBotList();
-        showSelectedLog();
+        refreshAll();
         String crash = prefs.getString("last_crash", "");
         if (!crash.isEmpty() && selectedId != null) {
             onLog(selectedId, "[crash sebelumnya] " + crash);
@@ -109,166 +125,335 @@ public class MainActivity extends Activity implements RunService.LogListener {
 
     // ---------------------------------------------------------------- UI
     private View buildUi() {
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(BG);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(16), dp(16), dp(24));
-        scroll.addView(root);
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(BG);
 
-        TextView title = text("MISI·KU", 28, Color.WHITE, true);
-        TextView subtitle = text("Panel misi Instagram · banyak bot sekaligus",
-                13, Color.WHITE, false);
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.VERTICAL);
-        header.setPadding(dp(18), dp(16), dp(18), dp(16));
+        // ---- halaman bot terpilih (konten utama) ----
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout topbar = new LinearLayout(this);
+        topbar.setOrientation(LinearLayout.HORIZONTAL);
+        topbar.setGravity(Gravity.CENTER_VERTICAL);
+        topbar.setPadding(dp(10), dp(8), dp(14), dp(8));
         GradientDrawable grad = new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{ORANGE, PURPLE});
-        grad.setCornerRadius(dp(18));
-        header.setBackground(grad);
-        header.addView(title);
-        header.addView(subtitle);
-        root.addView(header);
+        topbar.setBackground(grad);
+        Button burger = new Button(this);
+        burger.setText("☰");
+        burger.setTextSize(20);
+        burger.setTextColor(Color.WHITE);
+        burger.setBackgroundColor(Color.TRANSPARENT);
+        burger.setOnClickListener(v -> toggleSidebar());
+        topbar.addView(burger);
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        pageTitle = text("MISI·KU", 20, Color.WHITE, true);
+        pageStatus = text("pilih bot di sidebar", 12, Color.WHITE, false);
+        titles.addView(pageTitle);
+        titles.addView(pageStatus);
+        topbar.addView(titles);
+        content.addView(topbar);
 
-        root.addView(section("Bot / akun"));
+        ScrollView pageScroll = new ScrollView(this);
+        page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(16), dp(14), dp(16), dp(24));
+        pageScroll.addView(page);
+        content.addView(pageScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        frame.addView(content, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // ---- sidebar profil bot (bisa disembunyikan) ----
+        sidebar = new LinearLayout(this);
+        sidebar.setOrientation(LinearLayout.VERTICAL);
+        sidebar.setBackgroundColor(Color.WHITE);
+        sidebar.setElevation(dp(8));
+        ScrollView sideScroll = new ScrollView(this);
+        LinearLayout side = new LinearLayout(this);
+        side.setOrientation(LinearLayout.VERTICAL);
+        side.setPadding(dp(12), dp(14), dp(12), dp(20));
+        sideScroll.addView(side);
+        sidebar.addView(sideScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        side.addView(text("MISI·KU", 22, ORANGE, true));
+        side.addView(text("Profil bot", 12, DIM, false));
         botList = new LinearLayout(this);
         botList.setOrientation(LinearLayout.VERTICAL);
-        root.addView(botList);
-
-        LinearLayout row = new LinearLayout(this);
-        row.addView(button("+ Tambah bot", ORANGE, v -> editBot(null)),
-                weight());
-        row.addView(button("▶ Jalankan semua", OK, v -> {
+        side.addView(botList);
+        side.addView(button("+ Tambah bot", ORANGE, v -> editBot(null)));
+        LinearLayout allRow = new LinearLayout(this);
+        allRow.addView(button("▶ Semua", OK, v -> {
             saveSettings();
             for (JSONObject bot : bots) startBot(bot);
         }), weight());
-        row.addView(button("■ Stop semua", BAD, v -> {
-            Intent i = new Intent(this, RunService.class);
-            i.setAction("STOP_ALL");
-            try {
-                startService(i);
-            } catch (Throwable ignored) {
-            }
-        }), weight());
-        root.addView(row);
-        root.addView(text("Maks " + RunService.MAX_CONCURRENT
-                + " bot jalan bersamaan, sisanya antre. Tiap bot proxy "
-                + "sendiri dari pool.", 12, DIM, false));
+        allRow.addView(button("■ Stop semua", BAD, v -> stopAll()),
+                weight());
+        side.addView(allRow);
+        side.addView(text("Maks " + RunService.MAX_CONCURRENT
+                + " bot jalan bersamaan, sisanya antre.", 11, DIM, false));
 
-        root.addView(section("Pengaturan (semua bot)"));
-        LinearLayout settings = card();
-        targetIn = field(settings, "Target harian (0 = tanpa batas)",
-                prefs.getString("target", "0"), true);
-        delayIn = field(settings, "Jeda antar tugas detik (0 = acak 12-18)",
-                prefs.getString("delay", "0"), true);
-        restEveryIn = field(settings, "Istirahat tiap berapa task",
-                prefs.getString("rest_every", "5"), true);
-        restMinutesIn = field(settings, "Lama istirahat (menit)",
-                prefs.getString("rest_minutes", "10"), true);
-        settings.addView(text("Jenis tugas", 12, DIM, false));
+        side.addView(section("Pengaturan (semua bot)"));
+        targetIn = field(side, "Target harian (0 = tanpa batas)",
+                prefs.getString("target", "0"));
+        delayIn = field(side, "Jeda antar tugas detik (0 = acak 12-18)",
+                prefs.getString("delay", "0"));
+        restEveryIn = field(side, "Istirahat tiap berapa task",
+                prefs.getString("rest_every", "5"));
+        restMinutesIn = field(side, "Lama istirahat (menit)",
+                prefs.getString("rest_minutes", "10"));
+        side.addView(text("Jenis tugas bawaan", 12, DIM, false));
         modeSpinner = new Spinner(this);
         modeSpinner.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item,
-                new String[]{"follow + like", "follow saja", "like saja"}));
+                android.R.layout.simple_spinner_dropdown_item, MODE_LABELS));
         modeSpinner.setSelection(prefs.getInt("mode", 0));
-        settings.addView(modeSpinner);
-        root.addView(settings);
+        side.addView(modeSpinner);
 
-        root.addView(section("Proxy pool (satu baris satu proxy)"));
-        LinearLayout proxyCard = card();
+        side.addView(section("Proxy pool"));
         proxiesIn = new EditText(this);
-        proxiesIn.setHint("ip:port:user:pass\nsocks5://ip:port\n"
-                + "http://user:pass@ip:port");
+        proxiesIn.setHint("ip:port:user:pass\nsocks5://ip:port");
         proxiesIn.setMinLines(3);
         proxiesIn.setText(prefs.getString("proxies", ""));
-        proxyCard.addView(proxiesIn);
-        proxyCard.addView(text("Satu proxy hanya untuk satu bot. Proxy gagal "
-                + "istirahat 30 menit lalu bot pindah proxy berikutnya. "
-                + "Kosongkan untuk jalan langsung.", 12, DIM, false));
-        root.addView(proxyCard);
+        side.addView(proxiesIn);
+        side.addView(text("Satu proxy hanya untuk satu bot. Proxy gagal "
+                + "istirahat 30 menit. Bot juga bisa punya proxy sendiri "
+                + "lewat Edit bot.", 11, DIM, false));
 
-        root.addView(section("Statistik & log bot terpilih"));
-        statsView = text("—", 14, INK, true);
-        root.addView(statsView);
-        logView = text("", 11, INK, false);
-        logView.setTypeface(Typeface.MONOSPACE);
-        logScroll = new ScrollView(this);
-        logScroll.setBackground(cardBg());
-        logScroll.setPadding(dp(10), dp(10), dp(10), dp(10));
-        logScroll.addView(logView);
-        root.addView(logScroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(260)));
-        root.addView(button("📋 Copy log bot ini", PURPLE, v -> {
-            ClipboardManager cm = (ClipboardManager)
-                    getSystemService(CLIPBOARD_SERVICE);
-            StringBuilder sb = logs.get(selectedId);
-            cm.setPrimaryClip(ClipData.newPlainText("log",
-                    sb == null ? "" : sb.toString()));
-        }));
-        return scroll;
+        FrameLayout.LayoutParams sideLp = new FrameLayout.LayoutParams(
+                dp(264), FrameLayout.LayoutParams.MATCH_PARENT);
+        sideLp.gravity = Gravity.START;
+        frame.addView(sidebar, sideLp);
+        return frame;
     }
 
-    private void refreshBotList() {
+    private void toggleSidebar() {
+        sidebarOpen = !sidebarOpen;
+        sidebar.setVisibility(sidebarOpen ? View.VISIBLE : View.GONE);
+    }
+
+    private JSONObject selectedBot() {
+        for (JSONObject bot : bots) {
+            if (bot.optString("id").equals(selectedId)) return bot;
+        }
+        return bots.isEmpty() ? null : bots.get(0);
+    }
+
+    private void refreshAll() {
+        refreshSidebar();
+        refreshPage();
+    }
+
+    private void refreshSidebar() {
+        if (botList == null) return;
         botList.removeAllViews();
         if (bots.isEmpty()) {
-            botList.addView(text("Belum ada bot. Tekan + Tambah bot, lalu "
-                    + "tempel cookie platform + Instagram bot itu.",
+            botList.addView(text("Belum ada bot. Tekan + Tambah bot.",
                     13, DIM, false));
         }
         for (JSONObject bot : bots) {
             String id = bot.optString("id");
             String name = bot.optString("name", "Bot " + id);
-            String state = states.getOrDefault(id,
-                    RunService.isRunning(id) ? "berjalan" : "berhenti");
-            int[] s = stats.getOrDefault(id, new int[4]);
-            LinearLayout card = card();
-            TextView head = text((id.equals(selectedId) ? "● " : "○ ")
-                    + name + "  ·  " + state, 16, INK, true);
-            card.addView(head);
-            card.addView(text("selesai " + s[0] + " · feedback " + s[1]
-                    + " · gagal " + s[2] + " · skip " + s[3], 12, DIM, false));
-            LinearLayout row = new LinearLayout(this);
+            String state = stateOf(id);
             boolean running = RunService.isRunning(id)
-                    || "antre (maks 3 bot)".equals(state);
-            row.addView(button(running ? "■ Stop" : "▶ Jalankan",
-                    running ? BAD : OK, v -> {
-                        if (running) stopBot(id);
-                        else {
-                            saveSettings();
-                            startBot(bot);
-                        }
-                    }), weight());
-            row.addView(button("✎ Edit", PURPLE, v -> editBot(bot)), weight());
-            row.addView(button("🗑 Hapus", DIM, v -> {
-                bots.remove(bot);
-                saveBots();
-                refreshBotList();
-            }), weight());
-            card.addView(row);
-            card.setOnClickListener(v -> {
+                    || state.startsWith("antre");
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.HORIZONTAL);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(dp(10), dp(10), dp(10), dp(10));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(id.equals(selectedId) ? SEL : CARD);
+            bg.setCornerRadius(dp(12));
+            bg.setStroke(dp(1), Color.parseColor("#FED7AA"));
+            item.setBackground(bg);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(8);
+            item.setLayoutParams(lp);
+
+            TextView avatar = text(name.isEmpty() ? "?"
+                    : name.substring(0, 1).toUpperCase(), 16,
+                    Color.WHITE, true);
+            avatar.setGravity(Gravity.CENTER);
+            GradientDrawable av = new GradientDrawable();
+            av.setShape(GradientDrawable.OVAL);
+            av.setColor(running ? OK : ORANGE);
+            avatar.setBackground(av);
+            item.addView(avatar, new LinearLayout.LayoutParams(dp(38), dp(38)));
+
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setPadding(dp(10), 0, 0, 0);
+            col.addView(text(name, 15, INK, true));
+            int[] s = stats.getOrDefault(id, new int[4]);
+            col.addView(text((running ? "● " : "○ ") + state
+                    + " · selesai " + s[0], 11,
+                    running ? OK : DIM, false));
+            item.addView(col);
+            item.setOnClickListener(v -> {
                 selectedId = id;
-                refreshBotList();
-                showSelectedLog();
+                if (getResources().getDisplayMetrics().widthPixels < dp(600)) {
+                    sidebarOpen = false;
+                    sidebar.setVisibility(View.GONE);
+                }
+                refreshAll();
             });
-            botList.addView(card);
+            botList.addView(item);
         }
     }
 
+    /** Halaman khusus bot terpilih: statistik + log bot itu saja. */
+    private void refreshPage() {
+        if (page == null) return;
+        JSONObject bot = selectedBot();
+        page.removeAllViews();
+        if (bot == null) {
+            pageTitle.setText("MISI·KU");
+            pageStatus.setText("belum ada bot");
+            page.addView(text("Belum ada profil bot.\n\nTekan ☰ lalu "
+                    + "+ Tambah bot, tempel cookie platform + Instagram "
+                    + "bot itu. Setiap bot punya halaman dan log sendiri.",
+                    14, DIM, false));
+            statsView = null;
+            logView = null;
+            return;
+        }
+        selectedId = bot.optString("id");
+        String id = selectedId;
+        String name = bot.optString("name", "Bot " + id);
+        String state = stateOf(id);
+        boolean running = RunService.isRunning(id) || state.startsWith("antre");
+        pageTitle.setText(name);
+        pageStatus.setText(state + " · mode "
+                + MODE_LABELS[modeIndexOf(bot)]
+                + (bot.optString("proxy").isEmpty()
+                        ? " · proxy dari pool" : " · proxy sendiri"));
+
+        int[] s = stats.getOrDefault(id, new int[4]);
+        statsView = text("Selesai " + s[0] + " · Feedback " + s[1]
+                + " · Gagal " + s[2] + " · Skip " + s[3], 15, INK, true);
+        LinearLayout statCard = card();
+        statCard.addView(statsView);
+        page.addView(statCard);
+
+        // Proxy khusus bot ini, di halamannya sendiri (yang utama;
+        // pool di sidebar hanya cadangan bila field ini kosong).
+        LinearLayout proxyCard = card();
+        proxyCard.addView(text("Proxy " + name, 13, INK, true));
+        pageProxyIn = new EditText(this);
+        pageProxyIn.setHint("ip:port:user:pass / socks5://ip:port");
+        pageProxyIn.setText(bot.optString("proxy"));
+        pageProxyIn.setSingleLine(true);
+        proxyCard.addView(pageProxyIn);
+        proxyCard.addView(text("Kosong = ambil dari proxy pool sidebar. "
+                + "Berlaku saat bot dijalankan berikutnya.", 11, DIM, false));
+        proxyCard.addView(button("Simpan proxy bot ini", ORANGE, v -> {
+            try {
+                bot.put("proxy", pageProxyIn.getText().toString().trim());
+                saveBots();
+                Toast.makeText(this, "Proxy " + name + " tersimpan",
+                        Toast.LENGTH_SHORT).show();
+                refreshAll();
+            } catch (Exception ignored) {
+            }
+        }));
+        page.addView(proxyCard);
+
+        LinearLayout row = new LinearLayout(this);
+        runStopBtn = button(running ? "■ Stop bot ini" : "▶ Jalankan bot ini",
+                running ? BAD : OK, v -> {
+                    if (running) stopBot(id);
+                    else {
+                        saveSettings();
+                        startBot(bot);
+                    }
+                });
+        row.addView(runStopBtn, weight());
+        row.addView(button("✎ Edit", PURPLE, v -> editBot(bot)), weight());
+        row.addView(button("🗑 Hapus", DIM, v -> confirmDelete(bot)),
+                weight());
+        page.addView(row);
+
+        page.addView(section("Log " + name));
+        logView = text("", 11, INK, false);
+        logView.setTypeface(Typeface.MONOSPACE);
+        logView.setTextIsSelectable(true);
+        logScroll = new ScrollView(this);
+        logScroll.setBackground(cardBg());
+        logScroll.setPadding(dp(10), dp(10), dp(10), dp(10));
+        logScroll.addView(logView);
+        page.addView(logScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(420)));
+        LinearLayout logRow = new LinearLayout(this);
+        logRow.addView(button("📋 Copy log bot ini", PURPLE, v -> {
+            ClipboardManager cm = (ClipboardManager)
+                    getSystemService(CLIPBOARD_SERVICE);
+            StringBuilder sb = logs.get(id);
+            cm.setPrimaryClip(ClipData.newPlainText("log " + name,
+                    sb == null ? "" : sb.toString()));
+            Toast.makeText(this, "Log " + name + " tersalin",
+                    Toast.LENGTH_SHORT).show();
+        }), weight());
+        logRow.addView(button("Bersihkan log", DIM, v -> {
+            logs.remove(id);
+            stats.put(id, new int[4]);
+            refreshAll();
+        }), weight());
+        page.addView(logRow);
+        showLog(id);
+    }
+
+    private void showLog(String id) {
+        if (logView == null || !id.equals(selectedId)) return;
+        StringBuilder sb = logs.get(id);
+        logView.setText(sb == null || sb.length() == 0
+                ? "(belum ada log untuk bot ini)" : sb.toString());
+        if (logScroll != null) {
+            logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+        }
+    }
+
+    private String stateOf(String id) {
+        return states.getOrDefault(id,
+                RunService.isRunning(id) ? "berjalan" : "berhenti");
+    }
+
+    private int modeIndexOf(JSONObject bot) {
+        int idx = bot.optInt("mode", -1);
+        if (idx < 0 || idx > 2) idx = prefs.getInt("mode", 0);
+        return Math.max(0, Math.min(2, idx));
+    }
+
     private void editBot(JSONObject existing) {
+        ScrollView scroll = new ScrollView(this);
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(20), dp(8), dp(20), dp(8));
+        scroll.addView(form);
         EditText name = dialogField(form, "Nama bot",
-                existing == null ? "" : existing.optString("name"));
+                existing == null ? "" : existing.optString("name"), 1);
         EditText pr = dialogField(form, "Cookie platform (token=...; door=...)",
-                existing == null ? "" : existing.optString("pr"));
+                existing == null ? "" : existing.optString("pr"), 2);
         EditText ig = dialogField(form,
                 "Cookie Instagram (sessionid=...; ds_user_id=...)",
-                existing == null ? "" : existing.optString("ig"));
+                existing == null ? "" : existing.optString("ig"), 2);
+        EditText proxy = dialogField(form,
+                "Proxy khusus bot ini (kosong = ambil dari pool)",
+                existing == null ? "" : existing.optString("proxy"), 1);
+        form.addView(text("Jenis tugas bot ini", 12, DIM, false));
+        Spinner mode = new Spinner(this);
+        mode.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, MODE_LABELS));
+        mode.setSelection(existing == null
+                ? prefs.getInt("mode", 0) : modeIndexOf(existing));
+        form.addView(mode);
         new AlertDialog.Builder(this)
                 .setTitle(existing == null ? "Tambah bot" : "Edit bot")
-                .setView(form)
+                .setView(scroll)
                 .setPositiveButton("Simpan", (d, w) -> {
                     try {
                         JSONObject bot = existing == null
@@ -283,12 +468,34 @@ public class MainActivity extends Activity implements RunService.LogListener {
                                 : name.getText().toString().trim());
                         bot.put("pr", pr.getText().toString().trim());
                         bot.put("ig", ig.getText().toString().trim());
+                        bot.put("proxy", proxy.getText().toString().trim());
+                        bot.put("mode", mode.getSelectedItemPosition());
                         selectedId = bot.optString("id");
                         saveBots();
-                        refreshBotList();
-                        showSelectedLog();
+                        refreshAll();
                     } catch (Exception ignored) {
                     }
+                })
+                .setNegativeButton("Batal", null)
+                .show();
+    }
+
+    private void confirmDelete(JSONObject bot) {
+        new AlertDialog.Builder(this)
+                .setTitle("Hapus bot?")
+                .setMessage(bot.optString("name")
+                        + " dan log-nya dihapus dari daftar.")
+                .setPositiveButton("Hapus", (d, w) -> {
+                    String id = bot.optString("id");
+                    if (RunService.isRunning(id)) stopBot(id);
+                    bots.remove(bot);
+                    logs.remove(id);
+                    stats.remove(id);
+                    states.remove(id);
+                    selectedId = bots.isEmpty() ? null
+                            : bots.get(0).optString("id");
+                    saveBots();
+                    refreshAll();
                 })
                 .setNegativeButton("Batal", null)
                 .show();
@@ -304,10 +511,18 @@ public class MainActivity extends Activity implements RunService.LogListener {
         i.putExtra("task_delay", parseDouble(delayIn, 0));
         i.putExtra("rest_every", parseInt(restEveryIn, 5));
         i.putExtra("rest_minutes", parseDouble(restMinutesIn, 10));
-        String[] modes = {"both", "follow", "like"};
-        i.putExtra("task_mode", modes[modeSpinner.getSelectedItemPosition()]);
+        i.putExtra("task_mode", MODES[modeIndexOf(bot)]);
         i.putExtra("proxies", proxiesIn.getText().toString());
-        i.putExtra("single_proxy", "");
+        String ownProxy = bot.optString("proxy");
+        if (bot.optString("id").equals(selectedId) && pageProxyIn != null) {
+            ownProxy = pageProxyIn.getText().toString().trim();
+            try {
+                bot.put("proxy", ownProxy);
+                saveBots();
+            } catch (Exception ignored) {
+            }
+        }
+        i.putExtra("single_proxy", ownProxy);
         states.put(bot.optString("id"), "menyiapkan…");
         try {
             if (android.os.Build.VERSION.SDK_INT >= 26) {
@@ -320,7 +535,7 @@ public class MainActivity extends Activity implements RunService.LogListener {
             onLog(bot.optString("id"),
                     "[fail] gagal menjalankan bot: " + e);
         }
-        refreshBotList();
+        refreshAll();
     }
 
     private void stopBot(String id) {
@@ -333,12 +548,22 @@ public class MainActivity extends Activity implements RunService.LogListener {
             onLog(id, "[fail] gagal stop bot: " + e);
         }
         states.put(id, "menghentikan…");
-        refreshBotList();
+        refreshAll();
+    }
+
+    private void stopAll() {
+        Intent i = new Intent(this, RunService.class);
+        i.setAction("STOP_ALL");
+        try {
+            startService(i);
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override
     public void onLog(String botId, String line) {
         handler.post(() -> {
+            if (botId == null) return;
             StringBuilder sb = logs.computeIfAbsent(botId,
                     k -> new StringBuilder());
             sb.append(line).append('\n');
@@ -350,8 +575,16 @@ public class MainActivity extends Activity implements RunService.LogListener {
             else if (line.startsWith("[feedback]")) s[1]++;
             else if (line.startsWith("[fail]")) s[2]++;
             else if (line.startsWith("[skip]")) s[3]++;
-            if (botId.equals(selectedId)) showSelectedLog();
-            refreshBotList();
+            // Hanya halaman bot itu yang diperbarui; log bot lain utuh
+            // di buffer-nya sendiri.
+            if (botId.equals(selectedId)) {
+                if (statsView != null) {
+                    statsView.setText("Selesai " + s[0] + " · Feedback "
+                            + s[1] + " · Gagal " + s[2] + " · Skip " + s[3]);
+                }
+                showLog(botId);
+            }
+            refreshSidebar();
         });
     }
 
@@ -359,20 +592,8 @@ public class MainActivity extends Activity implements RunService.LogListener {
     public void onState(String botId, String state) {
         handler.post(() -> {
             states.put(botId, state);
-            refreshBotList();
+            refreshAll();
         });
-    }
-
-    private void showSelectedLog() {
-        if (selectedId == null && !bots.isEmpty()) {
-            selectedId = bots.get(0).optString("id");
-        }
-        int[] s = stats.getOrDefault(selectedId, new int[4]);
-        statsView.setText("Selesai " + s[0] + " · Feedback " + s[1]
-                + " · Gagal " + s[2] + " · Skip " + s[3]);
-        StringBuilder sb = logs.get(selectedId);
-        logView.setText(sb == null ? "(belum ada log)" : sb.toString());
-        logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
     }
 
     // ------------------------------------------------------------- storage
@@ -454,6 +675,11 @@ public class MainActivity extends Activity implements RunService.LogListener {
         g.setCornerRadius(dp(12));
         b.setBackground(g);
         b.setOnClickListener(cb);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(6);
+        b.setLayoutParams(lp);
         return b;
     }
 
@@ -464,25 +690,22 @@ public class MainActivity extends Activity implements RunService.LogListener {
         return lp;
     }
 
-    private EditText field(LinearLayout parent, String label, String value,
-                           boolean numeric) {
+    private EditText field(LinearLayout parent, String label, String value) {
         parent.addView(text(label, 12, DIM, false));
         EditText e = new EditText(this);
         e.setText(value);
-        if (numeric) {
-            e.setInputType(InputType.TYPE_CLASS_NUMBER
-                    | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        }
+        e.setInputType(InputType.TYPE_CLASS_NUMBER
+                | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         parent.addView(e);
         return e;
     }
 
     private EditText dialogField(LinearLayout parent, String label,
-                                 String value) {
+                                 String value, int lines) {
         parent.addView(text(label, 12, DIM, false));
         EditText e = new EditText(this);
         e.setText(value);
-        e.setMinLines(2);
+        e.setMinLines(lines);
         parent.addView(e);
         return e;
     }
