@@ -72,6 +72,10 @@ with zipfile.ZipFile(os.path.join(
     pass
 PYEOF
 
+# Chaquopy loadLibrary("python3.12") lalu loadLibrary("python3"):
+# libpython3.so adalah salinan libpython3.12.so (plugin Gradle membuatnya)
+cp "$WORK/lib/arm64-v8a/libpython3.12.so" "$WORK/lib/arm64-v8a/libpython3.so"
+
 # --- requirements-common.imy: requests + PySocks (pure python) ---
 if [ ! -f "$CACHE/requirements-common.imy" ]; then
   python3 -m pip download --no-deps -d "$CACHE/wheels" \
@@ -116,7 +120,7 @@ PYEOF
   --manifest app/src/main/AndroidManifest.xml \
   --java "$WORK/classes" -A "$WORK/assets" \
   --min-sdk-version 24 --target-sdk-version 34 \
-  --version-code 2 --version-name 1.1 "$WORK/res.zip"
+  --version-code 3 --version-name 1.2 "$WORK/res.zip"
 
 # --- java -> dex ---
 find app/src/main/java "$WORK/classes" -name "*.java" > "$WORK/sources.txt"
@@ -134,6 +138,6 @@ KEYSTORE=${MISIKU_KEYSTORE:-$HOME/workspace/rea/targets/prsocial/signing/misiku.
 PASS=$(cat "${MISIKU_KEYSTORE_PASSWORD_FILE:-$HOME/workspace/rea/targets/prsocial/signing/keystore-password.txt}")
 "$BT/apksigner" sign --ks "$KEYSTORE" --ks-key-alias misiku \
   --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
-  --out "$ROOT/misiku-v1.1.apk" aligned.apk
-"$BT/apksigner" verify --print-certs "$ROOT/misiku-v1.1.apk" | head -3
-ls -la "$ROOT/misiku-v1.1.apk"
+  --out "$ROOT/misiku-v1.2.apk" aligned.apk
+"$BT/apksigner" verify --print-certs "$ROOT/misiku-v1.2.apk" | head -3
+ls -la "$ROOT/misiku-v1.2.apk"
