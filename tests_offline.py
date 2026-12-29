@@ -609,6 +609,81 @@ class TestHelpers(Base):
         self.assertNotIn("secret", follow.mask_proxy(
             "http://user:secret@127.0.0.1:8080"))
 
+    def test_proxy_pool_parse_formats(self):
+        p = follow.parse_proxy_line
+        self.assertEqual(p("1.2.3.4:8080"), "http://1.2.3.4:8080")
+        self.assertEqual(p("1.2.3.4:8080:user:pass"),
+                         "http://user:pass@1.2.3.4:8080")
+        self.assertEqual(p("http://user:pass@1.2.3.4:8080"),
+                         "http://user:pass@1.2.3.4:8080")
+        self.assertEqual(p("socks5://1.2.3.4:1080"),
+                         "socks5://1.2.3.4:1080")
+        self.assertEqual(p("socks5://1.2.3.4:1080:user:p@ss"),
+                         "socks5://user:p%40ss@1.2.3.4:1080")
+        self.assertEqual(p(""), "")
+        self.assertEqual(p("# komentar"), "")
+        with self.assertRaises(ValueError):
+            p("bukan-proxy")
+        with self.assertRaises(ValueError):
+            p("ftp://1.2.3.4:21")
+
+    def test_proxy_pool_one_per_account_persistent(self):
+        with tempfile.TemporaryDirectory() as td:
+            state = os.path.join(td, "proxies_state.json")
+            urls = ["http://u:p1@1.1.1.1:8080",
+                    "http://u:p2@2.2.2.2:8080",
+                    "socks5://3.3.3.3:1080"]
+            pool = follow.ProxyPool(urls, state_path=state)
+            a = pool.assign("akunA")
+            b = pool.assign("akunB")
+            self.assertNotEqual(a, b)
+            self.assertEqual(pool.assign("akunA"), a)  # stabil
+            # mapping persisten, state tanpa password
+            pool2 = follow.ProxyPool(urls, state_path=state)
+            self.assertEqual(pool2.assign("akunA"), a)
+            self.assertEqual(pool2.assign("akunB"), b)
+            with open(state) as f:
+                self.assertNotIn("p1", f.read())
+            self.assertNotIn("p1", pool.status_label())
+            self.assertNotIn("p1", pool.label_for("akunA"))
+
+    def test_proxy_pool_bad_rests_30min_then_next(self):
+        clock = [1000.0]
+        with tempfile.TemporaryDirectory() as td:
+            pool = follow.ProxyPool(
+                ["http://1.1.1.1:8080", "http://2.2.2.2:8080"],
+                state_path=os.path.join(td, "s.json"),
+                now=lambda: clock[0])
+            first = pool.assign("akunA")
+            self.assertTrue(pool.mark_bad(first, "ProxyError"))
+            second = pool.assign("akunA")
+            self.assertNotEqual(first, second)
+            self.assertEqual(pool.resting_count(), 1)
+            # akun lain tidak dapat proxy yang sedang dipakai/istirahat
+            self.assertEqual(pool.assign("akunB"), "")
+            clock[0] += 31 * 60  # istirahat selesai
+            self.assertEqual(pool.assign("akunB"), first)
+
+    def test_proxy_pool_load_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "proxies.txt")
+            with open(path, "w") as f:
+                f.write("# webshare\n1.1.1.1:8080:user:pass\n"
+                        "2.2.2.2:8080:user:pass\nbaris-rusak\n"
+                        "1.1.1.1:8080:user:pass\n")
+            pool, invalid = follow.load_proxy_pool(path)
+            self.assertEqual(len(pool), 2)
+            self.assertEqual(invalid, 1)
+            missing, _ = follow.load_proxy_pool(
+                os.path.join(td, "tidak-ada.txt"))
+            self.assertIsNone(missing)
+
+    def test_is_proxy_error(self):
+        self.assertTrue(follow.is_proxy_error("ProxyError: tunnel"))
+        self.assertTrue(follow.is_proxy_error("ConnectTimeout"))
+        self.assertFalse(follow.is_proxy_error("FeedbackRequired"))
+        self.assertFalse(follow.is_proxy_error("cookie expired"))
+
     def test_tui_apply_line_executor_done(self):
         state = tui.State()
         tui.apply_line(state, "[task] #7 follow @targetuser reward=0.5 "

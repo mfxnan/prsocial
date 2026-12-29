@@ -54,10 +54,12 @@ from pr_social_follow import (
     IGAccount,
     IGClient,
     PRSocialAPI,
+    PROXY_POOL_FILE,
     apply_proxy,
     decode_jwt_payload,
     default_proxy_from_env,
     load_accounts,
+    load_proxy_pool,
     load_pr_cookie,
     mask_proxy,
     normalize_proxy,
@@ -585,7 +587,7 @@ def _ask_choice(console, label, options, default=0):
     return options[idx]
 
 
-def settings_flow(console, daily_target, task_delay, rest_every, rest_minutes, task_mode='both'):
+def settings_flow(console, daily_target, task_delay, rest_every, rest_minutes, task_mode='both', proxy_options=None):
     """Menu pengaturan sebelum login. Return tuple 4 nilai."""
     body = Group(
         Text("Enter saja kalau mau pakai nilai bawaan.", style=DIM),
@@ -612,12 +614,19 @@ def settings_flow(console, daily_target, task_delay, rest_every, rest_minutes, t
                           list(_mode_labels).index(task_mode)
                           if task_mode in _mode_labels else 0)
     task_mode = [k for k, v in _mode_labels.items() if v == _picked][0]
+    proxy_mode = None
+    if proxy_options:
+        # Pilihan proxy pakai panah atas/bawah juga (user malas ngetik).
+        proxy_mode = _ask_choice(console, "proxy", proxy_options, 0)
     jeda = "bawaan acak" if not task_delay else f"~{task_delay:g} detik"
     target = "tanpa batas" if not daily_target else str(daily_target)
     istirahat = ("tanpa istirahat berkala" if not rest_every
                  else f"{rest_minutes:g} menit tiap {rest_every} task")
     console.print(Text(f"✓ target {target} · jeda {jeda} · istirahat {istirahat}",
                        style=OK_COLOR))
+    if proxy_options:
+        return (daily_target, task_delay, rest_every, rest_minutes,
+                task_mode, proxy_mode)
     return daily_target, task_delay, rest_every, rest_minutes, task_mode
 
 
@@ -1347,7 +1356,12 @@ def _main_inner():
     ap.add_argument("--inline", action="store_true")
     ap.add_argument("--proxy", default=default_proxy_from_env(),
                     help="http://user:pass@host:port atau socks5://host:port "
-                         "(default: env PR_SOCIAL_PROXY)")
+                         "(satu proxy untuk semua; mengalahkan pool)")
+    ap.add_argument("--proxies", default=PROXY_POOL_FILE,
+                    help="file daftar proxy (ip:port / ip:port:user:pass / "
+                         "http:// / socks5://), satu proxy per akun IG")
+    ap.add_argument("--no-proxy-pool", action="store_true",
+                    help="matikan proxy pool dari proxies.txt")
     ap.add_argument("--clear-ig", action="store_true",
                     help="hapus cookie IG tersimpan lalu keluar")
     ap.add_argument("--clear-pr", action="store_true",
@@ -1388,11 +1402,27 @@ def _main_inner():
         sys.exit(1)
     clear_screen()
     print_banner(console)
-    proxy_label = mask_proxy(proxy) if proxy else "tanpa proxy (langsung)"
+    pool = None
+    pool_invalid = 0
+    if not proxy and not args.no_proxy_pool:
+        pool, pool_invalid = load_proxy_pool(args.proxies)
+    if proxy:
+        proxy_label = mask_proxy(proxy)
+    elif pool:
+        proxy_label = pool.status_label() + " (satu per akun IG)"
+    else:
+        proxy_label = "tanpa proxy (langsung)"
     line = Text()
     line.append("proxy: ", style=DIM)
     line.append(proxy_label, style=INFO_COLOR)
     console.print(line)
+    if pool_invalid:
+        console.print(Text(f"proxies.txt: {pool_invalid} baris tidak valid "
+                           "dilewati", style=WARN_COLOR))
+    if not pool and not proxy:
+        console.print(Text("tips: taruh daftar proxy di proxies.txt "
+                           "(satu baris satu proxy) untuk proxy pool",
+                           style=DIM))
     console.print(Text(f"log detail: {log_path} "
                        "(ditampilkan lengkap saat program berhenti)",
                        style=DIM))
@@ -1401,9 +1431,21 @@ def _main_inner():
     task_mode = 'both'
     rest_every, rest_minutes = args.rest_every, args.rest_minutes
     if not args.no_settings:
+        _proxy_opts = None
+        if pool:
+            _proxy_opts = [f"pool proxies.txt ({len(pool)} proxy, "
+                           "satu per akun)", "tanpa proxy (langsung)"]
+        elif proxy:
+            _proxy_opts = [f"satu proxy {mask_proxy(proxy)}",
+                           "tanpa proxy (langsung)"]
+        _picked = settings_flow(
+            console, daily_target, task_delay, rest_every, rest_minutes,
+            proxy_options=_proxy_opts)
         (daily_target, task_delay, rest_every, rest_minutes,
-         task_mode) = settings_flow(
-            console, daily_target, task_delay, rest_every, rest_minutes)
+         task_mode) = _picked[:5]
+        if _proxy_opts and _picked[5].startswith("tanpa proxy"):
+            proxy, pool = "", None
+            proxy_label = "tanpa proxy (langsung)"
 
     if args.skip_login:
         try:
@@ -1423,7 +1465,8 @@ def _main_inner():
     state = State(daily_target=daily_target, task_delay=task_delay,
                   rest_every=rest_every, rest_minutes=rest_minutes,
                   dry_run=args.dry_run,
-                  proxy_label=mask_proxy(proxy) if proxy else "")
+                  proxy_label=(mask_proxy(proxy) if proxy else
+                               pool.status_label() if pool else ""))
     payload = decode_jwt_payload(token) or {}
     state.jwt_expires_at = payload.get("exp")
     if accounts and hasattr(accounts[0], "cookies"):
@@ -1431,9 +1474,13 @@ def _main_inner():
     with console.status("[cyan]memverifikasi sesi Instagram…[/cyan]",
                         spinner="dots"):
         try:
+            _first_proxy = proxy
+            if pool and accounts:
+                _first_proxy = pool.assign(
+                    accounts[0].ds_user_id or accounts[0].label)
             state.ig_verify = IGClient(
                 accounts[0], log_fn=lambda *a: None,
-                proxy=proxy).verify_session()
+                proxy=_first_proxy).verify_session()
         except Exception:  # noqa: BLE001
             logger.exception("verifikasi IG awal exception")
             state.ig_verify = False
@@ -1447,7 +1494,9 @@ def _main_inner():
                  daily_target=daily_target, task_delay=task_delay,
                  task_mode=task_mode,
                  rest_every=rest_every, rest_minutes=rest_minutes,
-                 max_pages=args.max_pages or 10, proxy=proxy)
+                 max_pages=args.max_pages or 10, proxy=proxy,
+                 proxy_pool_file="" if args.no_proxy_pool else args.proxies,
+                 proxy_pool=pool)
     log_q = queue.Queue()
     stop_evt = threading.Event()
     stats = {}

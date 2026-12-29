@@ -13,6 +13,7 @@ invented silently.  The original was never executed for this reconstruction.
 """
 
 import argparse
+import hashlib
 import logging
 import base64
 import glob
@@ -27,7 +28,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime  # noqa: F401  (imported in original; use unclear)
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from pr_social_logging import (  # noqa: E402
     add_logging_args, cookie_field_names, get_logger, http_call,
@@ -165,6 +166,216 @@ def default_proxy_from_env() -> str:
         if val and val.strip():
             return val.strip()
     return ""
+
+
+# --------------------------------------------------------------------------
+# Proxy pool (proxies.txt) — satu proxy per akun IG
+# --------------------------------------------------------------------------
+
+PROXY_REST_SECONDS = 30 * 60  # proxy gagal diistirahatkan 30 menit
+PROXY_POOL_FILE = "proxies.txt"
+PROXY_STATE_FILE = "proxies_state.json"
+
+
+def parse_proxy_line(raw: str) -> str:
+    """Satu baris proxies.txt -> URL proxy ternormalisasi ('' bila kosong/
+    komentar). Format diterima:
+      ip:port · ip:port:user:pass · user:pass@ip:port
+      http://[user:pass@]ip:port · socks5://... · skema://ip:port:user:pass
+    Raises ValueError bila tidak valid."""
+    line = (raw or "").strip()
+    if not line or line.startswith("#"):
+        return ""
+    scheme = "http"
+    rest = line
+    if "://" in line:
+        scheme, rest = line.split("://", 1)
+        scheme = scheme.lower()
+    if "@" in rest and not re.match(r"^[^:@/]+:\d+:", rest):
+        # user:pass@host:port (bukan host:port:user:pass-yang-ada-@-nya)
+        return normalize_proxy(f"{scheme}://{rest}")
+    parts = rest.split(":")
+    if len(parts) == 2:  # host:port
+        return normalize_proxy(f"{scheme}://{rest}")
+    if len(parts) >= 4:  # host:port:user:pass (pass boleh mengandung ':')
+        host, port, user = parts[0], parts[1], parts[2]
+        password = ":".join(parts[3:])
+        if not host or not port.isdigit() or not user:
+            raise ValueError("format proxy tidak dikenal")
+        return normalize_proxy(
+            f"{scheme}://{quote(user, safe='')}:"
+            f"{quote(password, safe='')}@{host}:{port}")
+    raise ValueError("format proxy tidak dikenal")
+
+
+def _proxy_id(url: str) -> str:
+    """ID stabil tanpa membocorkan password (untuk file state)."""
+    return hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+
+
+def is_proxy_error(text: str) -> bool:
+    """Error koneksi yang menandakan proxy bermasalah (bukan cookie/IG)."""
+    low = (text or "").lower()
+    return any(k in low for k in (
+        "proxyerror", "proxy error", "tunnel", "407", "socks",
+        "connecttimeout", "connectionerror", "connection error",
+        "failed to establish", "cannot connect to proxy",
+        "proxy authentication", "name or service not known",
+        "temporary failure in name resolution", "network is unreachable"))
+
+
+class ProxyPool:
+    """Pool proxy dari proxies.txt.
+
+    Aturan: satu proxy hanya untuk satu akun IG (mapping persisten di
+    proxies_state.json, isinya hash — tanpa password); proxy yang gagal
+    diistirahatkan 30 menit lalu akun pindah ke proxy bebas berikutnya.
+    """
+
+    def __init__(self, urls, state_path=PROXY_STATE_FILE, now=None):
+        self.state_path = state_path
+        self._now = now or time.time
+        self.entries = {}          # id -> {url, rest_until, fails}
+        self.order = []
+        for url in urls:
+            pid = _proxy_id(url)
+            if pid in self.entries:
+                continue
+            self.entries[pid] = {"url": url, "rest_until": 0.0, "fails": 0}
+            self.order.append(pid)
+        self.mapping = {}          # account_key -> proxy id
+        self._lock = threading.Lock()
+        self._load_state()
+
+    # -- persistensi (tanpa password) ------------------------------------
+    def _load_state(self):
+        try:
+            with open(self.state_path, encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception:
+            return
+        now = self._now()
+        for pid, rest_until in (data.get("rest") or {}).items():
+            if pid in self.entries and isinstance(rest_until, (int, float)):
+                self.entries[pid]["rest_until"] = float(rest_until)
+        for acc_key, pid in (data.get("mapping") or {}).items():
+            if pid in self.entries and pid not in self.mapping.values():
+                self.mapping[str(acc_key)] = pid
+        logger.info("proxy pool state dimuat mapping=%d istirahat=%d",
+                    len(self.mapping),
+                    sum(1 for e in self.entries.values()
+                        if e["rest_until"] > now))
+
+    def _save_state(self):
+        data = {
+            "mapping": dict(self.mapping),
+            "rest": {pid: e["rest_until"] for pid, e in self.entries.items()
+                     if e["rest_until"] > self._now()},
+        }
+        try:
+            tmp = self.state_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            os.replace(tmp, self.state_path)
+        except Exception:
+            logger.exception("gagal simpan state proxy pool")
+
+    # -- status ------------------------------------------------------------
+    def __len__(self):
+        return len(self.order)
+
+    def resting_count(self):
+        now = self._now()
+        return sum(1 for e in self.entries.values()
+                   if e["rest_until"] > now)
+
+    def status_label(self):
+        """Label aman ditampilkan (tanpa user/password)."""
+        return (f"pool {len(self)} proxy · istirahat "
+                f"{self.resting_count()}")
+
+    def label_for(self, account_key):
+        pid = self.mapping.get(str(account_key))
+        if not pid or pid not in self.entries:
+            return ""
+        return mask_proxy(self.entries[pid]["url"])
+
+    # -- assignment ---------------------------------------------------------
+    def assign(self, account_key):
+        with self._lock:
+            return self._assign_locked(account_key)
+
+    def _assign_locked(self, account_key):
+        """Proxy untuk akun ini (URL) atau '' bila semua terpakai/istirahat.
+
+        Mapping lama dipakai lagi bila proxy-nya sehat; proxy yang sudah
+        milik akun lain tidak pernah diberikan."""
+        account_key = str(account_key)
+        now = self._now()
+        taken = {pid for key, pid in self.mapping.items()
+                 if key != account_key}
+        current = self.mapping.get(account_key)
+        if (current in self.entries and current not in taken
+                and self.entries[current]["rest_until"] <= now):
+            return self.entries[current]["url"]
+        for pid in self.order:
+            if pid in taken:
+                continue
+            if self.entries[pid]["rest_until"] > now:
+                continue
+            self.mapping[account_key] = pid
+            self._save_state()
+            logger.info("proxy pool: akun=%s dapat %s", account_key,
+                        mask_proxy(self.entries[pid]["url"]))
+            return self.entries[pid]["url"]
+        logger.warning("proxy pool: tidak ada proxy bebas untuk akun=%s "
+                       "(total=%d istirahat=%d terpakai=%d)",
+                       account_key, len(self), self.resting_count(),
+                       len(taken))
+        return ""
+
+    def mark_bad(self, url, reason=""):
+        with self._lock:
+            return self._mark_bad_locked(url, reason)
+
+    def _mark_bad_locked(self, url, reason=""):
+        """Istirahatkan proxy 30 menit; return True bila dikenal pool."""
+        pid = _proxy_id(normalize_proxy(url)) if url else ""
+        if pid not in self.entries:
+            return False
+        self.entries[pid]["rest_until"] = self._now() + PROXY_REST_SECONDS
+        self.entries[pid]["fails"] += 1
+        self._save_state()
+        logger.warning("proxy pool: %s diistirahatkan 30 menit (%s)",
+                       mask_proxy(url), redact_text(str(reason))[:120])
+        return True
+
+
+def load_proxy_pool(path=PROXY_POOL_FILE, state_path=None):
+    """Baca proxies.txt -> (ProxyPool|None, jumlah baris tidak valid).
+
+    File tidak ada / kosong -> (None, 0) supaya mode lama tetap jalan."""
+    if not path or not os.path.isfile(path):
+        return None, 0
+    urls, invalid = [], 0
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                url = parse_proxy_line(line)
+            except ValueError:
+                invalid += 1
+                continue
+            if url and url not in urls:
+                urls.append(url)
+    if not urls:
+        return None, invalid
+    if state_path is None:
+        state_path = os.path.join(os.path.dirname(os.path.abspath(path)),
+                                  PROXY_STATE_FILE)
+    pool = ProxyPool(urls, state_path=state_path)
+    logger.info("proxy pool dimuat file=%s proxy=%d tidak_valid=%d",
+                path, len(pool), invalid)
+    return pool, invalid
 
 
 # --------------------------------------------------------------------------
@@ -373,6 +584,8 @@ class Config:
     poll_timeout: float = 180.0
     max_pages: int = 10
     proxy: str = ""
+    proxy_pool_file: str = PROXY_POOL_FILE  # '' = pool dimatikan
+    proxy_pool: Any = None  # ProxyPool siap pakai (mengalahkan file)
 
 
 # --------------------------------------------------------------------------
@@ -621,11 +834,13 @@ class IGClient:
             return "", {}
 
     def verify_session(self) -> bool:
+        self.last_verify_error = ""
         try:
             r = http_call(logger, self.s_web, "GET", IG_WWW + "/",
                           context="ig-verify",
                           headers=self._mobile_html_headers(), timeout=30)
             if r.status_code != 200:
+                self.last_verify_error = f"HTTP {r.status_code}"
                 logger.warning("verify_session gagal: HTTP %s label=%s",
                                r.status_code, self.acc.label)
                 return False
@@ -645,7 +860,8 @@ class IGClient:
                         self.acc.label, bool(actor), bool(tok.get("csrf")),
                         ok)
             return ok
-        except Exception:
+        except Exception as e:
+            self.last_verify_error = f"{type(e).__name__}: {e}"
             logger.exception("verify_session error label=%s", self.acc.label)
             return False
 
@@ -1268,16 +1484,57 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
             {"token": cfg.token, "door": cfg.door})) or "-")
 
     api = PRSocialAPI(cfg.token, cfg.door, _log, cfg.proxy)
-    _log(f"[info] proxy: {mask_proxy(cfg.proxy) if cfg.proxy else 'tanpa proxy (langsung)'}")
+
+    # Proxy pool: --proxy eksplisit menang (mode lama satu proxy untuk
+    # semua); tanpa itu, proxies.txt dipakai satu proxy per akun IG.
+    pool = None
+    if not cfg.proxy:
+        pool = cfg.proxy_pool
+        if pool is None and cfg.proxy_pool_file:
+            pool, _invalid = load_proxy_pool(cfg.proxy_pool_file)
+            if _invalid:
+                _log(f"[info] proxies.txt: {_invalid} baris tidak valid "
+                     "dilewati")
+    if cfg.proxy:
+        _log(f"[info] proxy: {mask_proxy(cfg.proxy)}")
+    elif pool:
+        _log(f"[info] proxy {pool.status_label()} "
+             "(satu proxy per akun IG)")
+    else:
+        _log("[info] proxy: tanpa proxy (langsung)")
+
+    def _acc_key(acc):
+        return acc.ds_user_id or acc.label
 
     clients: List[Tuple[IGAccount, IGClient]] = []
     for acc in cfg.accounts:
-        client = IGClient(acc, _log, cfg.proxy)
-        if client.verify_session():
-            _log(f"[info] [{acc.label}] IG siap (verify=True)")
-            clients.append((acc, client))
-        else:
+        # Coba proxy akun ini; bila proxy-nya yang gagal (bukan cookie),
+        # istirahatkan 30 menit dan coba proxy bebas berikutnya.
+        for _try in range(4):
+            acc_proxy = cfg.proxy
+            if pool:
+                acc_proxy = pool.assign(_acc_key(acc))
+                if not acc_proxy:
+                    _log(f"[info] [{acc.label}] tidak ada proxy bebas "
+                         f"({pool.status_label()}) — akun di-skip, "
+                         "tidak jalan langsung")
+                    break
+            client = IGClient(acc, _log, acc_proxy)
+            if client.verify_session():
+                _log(f"[info] [{acc.label}] IG siap (verify=True) proxy="
+                     f"{mask_proxy(acc_proxy) if acc_proxy else 'langsung'}")
+                clients.append((acc, client))
+                break
+            err = getattr(client, "last_verify_error", "")
+            if pool and acc_proxy and is_proxy_error(err):
+                pool.mark_bad(acc_proxy, err)
+                _log(f"[info] [{acc.label}] proxy "
+                     f"{mask_proxy(acc_proxy)} gagal — istirahat 30 "
+                     f"menit, coba proxy berikutnya ({pool.status_label()})")
+                stats["proxy_failed"] = stats.get("proxy_failed", 0) + 1
+                continue
             _log(f"[info] [{acc.label}] IG di-skip (verify=False)")
+            break
     if not clients:
         _log("[done] nggak ada akun IG valid — berhenti")
         return
@@ -1476,7 +1733,36 @@ def run_executor(cfg: Config, log_q: "queue.Queue[str]", stats: dict,
             except Exception as e:
                 logger.exception("aksi IG exception tid=%s act=%s "
                                  "label=%s", tid, act, acc.label)
-                ok, msg = False, f"error: {e}"
+                ok, msg = False, f"error: {type(e).__name__}: {e}"
+
+            if not ok and pool and client.proxy and is_proxy_error(msg):
+                # Proxy akun ini mati di tengah sesi: istirahatkan 30
+                # menit, pindahkan akun ke proxy bebas berikutnya, task
+                # dibatalkan (tidak diklaim selesai).
+                pool.mark_bad(client.proxy, msg)
+                stats["proxy_failed"] = stats.get("proxy_failed", 0) + 1
+                try:
+                    api.task_cancel(tid)
+                except Exception:
+                    logger.exception("task_cancel gagal tid=%s", tid)
+                processed.add(tid)
+                new_proxy = pool.assign(_acc_key(acc))
+                _log(f"[info] [{acc.label}] proxy gagal — istirahat 30 "
+                     f"menit, pindah ke "
+                     f"{mask_proxy(new_proxy) if new_proxy else 'tidak ada proxy bebas'} "
+                     f"({pool.status_label()})")
+                if new_proxy:
+                    for _i, (_a, _c) in enumerate(clients):
+                        if _a is acc:
+                            clients[_i] = (acc, IGClient(acc, _log,
+                                                         new_proxy))
+                else:
+                    clients[:] = [(a, c) for a, c in clients if a is not acc]
+                    if not clients:
+                        _log("[done] tidak ada proxy bebas — berhenti")
+                        stop_evt.set()
+                        break
+                continue
 
             if msg == "FeedbackRequired":
                 _log(f"[feedback] #{tid} [{acc.label}] {act} feedback — cancel")
@@ -1690,7 +1976,14 @@ def _main_inner() -> None:
     ap.add_argument("--follow", default="",
                     help="follow satu username lalu keluar")
     ap.add_argument("--proxy", default=default_proxy_from_env(),
-                    help="http://user:pass@host:port atau socks5://host:port")
+                    help="http://user:pass@host:port atau socks5://host:port "
+                         "(satu proxy untuk semua; mengalahkan pool)")
+    ap.add_argument("--proxies", default=PROXY_POOL_FILE,
+                    help="file daftar proxy, satu per baris "
+                         "(ip:port / ip:port:user:pass / http:// / "
+                         "socks5://); satu proxy per akun IG")
+    ap.add_argument("--no-proxy-pool", action="store_true",
+                    help="matikan proxy pool dari proxies.txt")
     add_logging_args(ap)
     args = ap.parse_args()
     log_path = setup_from_args(args, console=False)
@@ -1709,7 +2002,15 @@ def _main_inner() -> None:
 
     print("MISI·KU v1.0 — mesin misi "
           "· dibuat oleh babu")
-    print(f"proxy: {mask_proxy(proxy) if proxy else 'tanpa proxy (langsung)'}")
+    pool = None
+    if not proxy and not args.no_proxy_pool:
+        pool, _invalid = load_proxy_pool(args.proxies)
+    if proxy:
+        print(f"proxy: {mask_proxy(proxy)}")
+    elif pool:
+        print(f"proxy {pool.status_label()} (satu proxy per akun IG)")
+    else:
+        print("proxy: tanpa proxy (langsung)")
     print("mode CLI · untuk dashboard jalankan pr_social_tui.py")
 
     try:
@@ -1726,8 +2027,15 @@ def _main_inner() -> None:
         print("✗ tidak ada akun IG")
         sys.exit(1)
 
+    def _proxy_for(acc):
+        if proxy:
+            return proxy
+        if pool:
+            return pool.assign(acc.ds_user_id or acc.label)
+        return ""
+
     if args.follow:
-        client = IGClient(accounts[0], log, proxy)
+        client = IGClient(accounts[0], log, _proxy_for(accounts[0]))
         ok, msg = client.follow(args.follow)
         print(("✓ " if ok else "✗ ") + msg)
         return
@@ -1740,7 +2048,7 @@ def _main_inner() -> None:
         top = tasks[0].get("reward", "-") if tasks else "-"
         print(f"tasks sample: {len(tasks)} top={top}")
         for acc in accounts:
-            client = IGClient(acc, log, proxy)
+            client = IGClient(acc, log, _proxy_for(acc))
             verified = client.verify_session()
             print(f"[{acc.label}] ds_user_id={acc.ds_user_id} "
                   f"verify={verified} app_id={client.ig_app_id} "
@@ -1752,7 +2060,9 @@ def _main_inner() -> None:
                  daily_target=args.daily_target,
                  task_delay=args.task_delay, target_per_hour=args.target_per_hour, rest_every=args.rest_every,
                  rest_minutes=args.rest_minutes, max_pages=args.max_pages,
-                 proxy=proxy)
+                 proxy=proxy,
+                 proxy_pool_file="" if args.no_proxy_pool else args.proxies,
+                 proxy_pool=pool)
     log_q: "queue.Queue[str]" = queue.Queue()
     stats: dict = {}
     stop_evt = threading.Event()

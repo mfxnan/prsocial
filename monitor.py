@@ -39,7 +39,7 @@ async function tick(){
   const d=await r.json();
   const items=[['Selesai',d.done,'ok'],['Feedback',d.feedback,d.feedback?'bad':''],
    ['Gagal',d.failed,d.failed?'warn':''],['Skip',d.skipped,''],
-   ['Status',d.status,'warn'],['Update',d.updated,'']];
+   ['Proxy',d.proxy,''],['Status',d.status,'warn'],['Update',d.updated,'']];
   document.getElementById('cards').innerHTML=items.map(
    x=>`<div class=card><div class="num ${x[2]}">${x[1]}</div><div class=lbl>${x[0]}</div></div>`).join('');
   const log=document.getElementById('log');log.textContent=d.log;
@@ -82,8 +82,19 @@ def stats(text):
     elif "istirahat" in last:
         status = "istirahat"
     m = re.search(r"(\d{2}:\d{2}:\d{2})", last)
+    # Status proxy dari log (sudah termasker, tanpa password).
+    pools = re.findall(r"pool (\d+) proxy · istirahat (\d+)", text)
+    if pools:
+        total, resting = pools[-1]
+        proxy = f"{int(total) - int(resting)}/{total} aktif"
+    elif "tanpa proxy" in text:
+        proxy = "langsung"
+    else:
+        singles = re.findall(r"proxy: ((?:https?|socks\w*)://[\w.\-]+:\d+)",
+                             text)
+        proxy = singles[-1] if singles else "-"
     return {"done": done, "feedback": feedback, "failed": failed,
-            "skipped": skipped, "status": status,
+            "skipped": skipped, "status": status, "proxy": proxy,
             "updated": m.group(1) if m else "-", "log": text}
 
 

@@ -3,3 +3,5 @@ ig_cookies/
 web_cookies/
 *.log
 __pycache__/
+proxies.txt
+proxies_state.json
