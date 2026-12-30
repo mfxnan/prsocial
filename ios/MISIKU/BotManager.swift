@@ -159,7 +159,7 @@ final class BotManager: ObservableObject {
         logs[botId] = arr
 
         var s = stats[botId] ?? BotStats()
-        if line.contains("] selesai (") { s.done += 1 }
+        if line.hasPrefix("[done]") && line.contains("selesai (") { s.done += 1 }
         else if line.hasPrefix("[feedback]") { s.feedback += 1 }
         else if line.hasPrefix("[fail]") { s.failed += 1 }
         else if line.hasPrefix("[skip]") { s.skipped += 1 }

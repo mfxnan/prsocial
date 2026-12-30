@@ -120,7 +120,7 @@ struct ContentView: View {
                     ScrollView {
                         VStack(spacing: 16) {
                             // Space for floating quick-action cards
-                            Spacer().frame(height: 52)
+                            Spacer().frame(height: 86)
 
                             if let bot = manager.selectedBot {
                                 if activeTab == .home {
