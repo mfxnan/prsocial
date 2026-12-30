@@ -120,7 +120,7 @@ struct ContentView: View {
                     ScrollView {
                         VStack(spacing: 16) {
                             // Space for floating quick-action cards
-                            Spacer().frame(height: 86)
+                            Spacer().frame(height: 68)
 
                             if let bot = manager.selectedBot {
                                 if activeTab == .home {
@@ -149,7 +149,7 @@ struct ContentView: View {
                 }
                 .overlay(alignment: .top) {
                     floatingQuickActions
-                        .offset(y: -34)
+                        .offset(y: -30)
                 }
                 .offset(y: -22)
             }
@@ -246,7 +246,34 @@ struct ContentView: View {
     }
 
     private var floatingQuickActions: some View {
-        HStack(spacing: 18) {
+        let activeBot = manager.selectedBot
+        let isRunning = activeBot.map { manager.state(for: $0.id).isActive } ?? false
+
+        return HStack(spacing: 10) {
+            quickActionCard(
+                icon: isRunning ? "stop.fill" : "play.fill",
+                label: isRunning ? "Stop" : "Jalankan",
+                iconColor: isRunning ? AppTheme.badRed : AppTheme.okGreen
+            ) {
+                guard let bot = activeBot else {
+                    newBotName = ""
+                    showAddAlert = true
+                    return
+                }
+                if isRunning {
+                    manager.stopBot(id: bot.id)
+                } else {
+                    if bot.prCookie.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                       bot.igCookie.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        activeTab = .settings
+                        showToast("Isi cookie platform & IG dulu")
+                    } else {
+                        activeTab = .home
+                        manager.startBot(bot)
+                    }
+                }
+            }
+
             quickActionCard(
                 icon: "slider.horizontal.3",
                 label: "Pengaturan"
@@ -277,24 +304,25 @@ struct ContentView: View {
                 showToast("Log dibersihkan")
             }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
     }
 
-    private func quickActionCard(icon: String, label: String, action: @escaping () -> Void) -> some View {
+    private func quickActionCard(icon: String, label: String, iconColor: Color = AppTheme.coralIcon, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 8) {
+            VStack(spacing: 7) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 18)
+                    RoundedRectangle(cornerRadius: 16)
                         .fill(Color.white)
-                        .frame(width: 68, height: 68)
+                        .frame(width: 60, height: 60)
                         .shadow(color: Color.black.opacity(0.08), radius: 10, y: 4)
                     Image(systemName: icon)
-                        .font(.system(size: 24, weight: .medium))
-                        .foregroundColor(AppTheme.coralIcon)
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundColor(iconColor)
                 }
                 Text(label)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundColor(AppTheme.dim)
+                    .lineLimit(1)
             }
         }
         .buttonStyle(.plain)
@@ -305,63 +333,7 @@ struct ContentView: View {
         let st = manager.state(for: bot.id)
         let s = manager.stats(for: bot.id)
 
-        return VStack(spacing: 18) {
-            Text(st.isActive ? "BOT AKTIF" : "KONTROL BOT")
-                .font(.system(size: 20, weight: .bold))
-                .tracking(1.2)
-                .foregroundColor(AppTheme.dim.opacity(0.85))
-
-            // Hero Circular Gradient Button
-            Button {
-                if st.isActive {
-                    manager.stopBot(id: bot.id)
-                } else {
-                    if bot.prCookie.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                       bot.igCookie.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        activeTab = .settings
-                        showToast("Isi cookie platform & IG dulu")
-                    } else {
-                        manager.startBot(bot)
-                    }
-                }
-            } label: {
-                ZStack {
-                    if st.isActive {
-                        Circle()
-                            .stroke(AppTheme.heroPink.opacity(0.30), lineWidth: 6)
-                            .frame(width: 190, height: 190)
-                            .scaleEffect(pulseAnim ? 1.07 : 0.98)
-                            .opacity(pulseAnim ? 0.35 : 0.85)
-                            .animation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true), value: pulseAnim)
-                    }
-
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: st.isActive
-                                    ? [AppTheme.crimsonTop, AppTheme.heroMagenta]
-                                    : [AppTheme.heroPink, AppTheme.heroMagenta, AppTheme.heroPurple],
-                                startPoint: .topTrailing,
-                                endPoint: .bottomLeading
-                            )
-                        )
-                        .frame(width: 172, height: 172)
-                        .shadow(color: AppTheme.heroMagenta.opacity(0.38), radius: 18, y: 8)
-
-                    VStack(spacing: 10) {
-                        Image(systemName: st.isActive ? "stop.fill" : "hand.tap.fill")
-                            .font(.system(size: 52, weight: .medium))
-                            .foregroundColor(.white)
-                        Text(st.isActive ? "STOP BOT" : "JALANKAN")
-                            .font(.system(size: 16, weight: .bold))
-                            .tracking(0.8)
-                            .foregroundColor(.white)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-            .onAppear { pulseAnim = true }
-
+        return VStack(spacing: 16) {
             // Proxy & Mode indicator
             HStack(spacing: 6) {
                 Image(systemName: bot.proxy.isEmpty ? "antenna.radiowaves.left.and.right" : "network")
@@ -420,7 +392,7 @@ struct ContentView: View {
                             .textSelection(.enabled)
                             .id("LOG_BOTTOM")
                     }
-                    .frame(height: 190)
+                    .frame(height: 360)
                     .onChange(of: manager.logs[bot.id]?.count ?? 0) { _ in
                         withAnimation {
                             proxy.scrollTo("LOG_BOTTOM", anchor: .bottom)

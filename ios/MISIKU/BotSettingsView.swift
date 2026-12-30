@@ -48,27 +48,15 @@ struct BotSettingsView: View {
 
             sectionHeader("Cookie akun bot ini")
 
-            fieldGroup("Cookie platform (token=...; door=... atau JSON)") {
-                TextEditor(text: $prCookie)
-                    .font(.system(size: 12, design: .monospaced))
-                    .frame(minHeight: 68)
-                    .padding(6)
-                    .scrollContentBackground(.hidden)
-                    .background(AppTheme.pageBg)
-                    .cornerRadius(12)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppTheme.border))
-            }
+            cookieField(
+                label: "Cookie platform (token=...; door=... atau JSON)",
+                text: $prCookie
+            )
 
-            fieldGroup("Cookie Instagram (sessionid=...; ds_user_id=... atau JSON)") {
-                TextEditor(text: $igCookie)
-                    .font(.system(size: 12, design: .monospaced))
-                    .frame(minHeight: 68)
-                    .padding(6)
-                    .scrollContentBackground(.hidden)
-                    .background(AppTheme.pageBg)
-                    .cornerRadius(12)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppTheme.border))
-            }
+            cookieField(
+                label: "Cookie Instagram (sessionid=...; ds_user_id=... atau JSON)",
+                text: $igCookie
+            )
 
             sectionHeader("Proxy bot ini")
 
@@ -219,6 +207,60 @@ struct BotSettingsView: View {
                 .font(.system(size: 11, weight: .medium))
                 .foregroundColor(AppTheme.dim)
             content()
+        }
+    }
+
+    private func cookieField(label: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(label)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(AppTheme.dim)
+                    .lineLimit(1)
+                Spacer()
+                Button {
+                    if let clip = UIPasteboard.general.string {
+                        text.wrappedValue = clip
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "doc.on.clipboard")
+                        Text("Paste")
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(AppTheme.crimsonTop)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(AppTheme.crimsonTop.opacity(0.10))
+                    .cornerRadius(8)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    text.wrappedValue = ""
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "xmark.circle")
+                        Text("Clear")
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(AppTheme.dim)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(AppTheme.dim.opacity(0.10))
+                    .cornerRadius(8)
+                }
+                .buttonStyle(.plain)
+            }
+
+            TextEditor(text: text)
+                .font(.system(size: 12, design: .monospaced))
+                .frame(minHeight: 68)
+                .padding(6)
+                .scrollContentBackground(.hidden)
+                .background(AppTheme.pageBg)
+                .cornerRadius(12)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppTheme.border))
         }
     }
 }
