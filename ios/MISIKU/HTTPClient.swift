@@ -58,7 +58,7 @@ final class BotHTTPClient: NSObject, URLSessionTaskDelegate {
         didReceive challenge: URLAuthenticationChallenge,
         completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
-        if challenge.protectionSpace.isProxy,
+        if challenge.protectionSpace.isProxy(),
            let u = proxy?.username,
            let pw = proxy?.password {
             completionHandler(.useCredential, URLCredential(user: u, password: pw, persistence: .forSession))

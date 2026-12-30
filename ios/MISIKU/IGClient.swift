@@ -1,12 +1,19 @@
 import Foundation
 
+actor IGBundleCache {
+    static let shared = IGBundleCache()
+    private var docIdCache: [String: String] = [:]
+    private var bundleCache: [String] = []
+
+    func getBundles() -> [String] { bundleCache }
+    func setBundles(_ list: [String]) { bundleCache = list }
+    func getDocId(_ name: String) -> String? { docIdCache[name] }
+    func setDocId(_ name: String, value: String) { docIdCache[name] = value }
+}
+
 final class IGClient {
     static let igWWW = "https://www.instagram.com"
     static let defaultDocIdFollow = "26508036048874888"
-
-    private static var docIdCache: [String: String] = [:]
-    private static var bundleCache: [String] = []
-    private static let cacheLock = NSLock()
 
     private let http: BotHTTPClient
     private let logFn: (String) -> Void
@@ -220,9 +227,7 @@ final class IGClient {
     }
 
     private func fetchJSBundles() async -> [String] {
-        Self.cacheLock.lock()
-        let existing = Self.bundleCache
-        Self.cacheLock.unlock()
+        let existing = await IGBundleCache.shared.getBundles()
         if !existing.isEmpty { return existing }
 
         do {
@@ -239,9 +244,7 @@ final class IGClient {
                         if seen.insert(u).inserted { list.append(u) }
                     }
                 }
-                Self.cacheLock.lock()
-                Self.bundleCache = list
-                Self.cacheLock.unlock()
+                await IGBundleCache.shared.setBundles(list)
                 logFn("[info] js bundles: \(list.count)")
                 return list
             }
@@ -252,12 +255,9 @@ final class IGClient {
     }
 
     private func resolveDocId(friendlyName: String, fallback: String = "") async -> String {
-        Self.cacheLock.lock()
-        if let cached = Self.docIdCache[friendlyName] {
-            Self.cacheLock.unlock()
+        if let cached = await IGBundleCache.shared.getDocId(friendlyName) {
             return cached
         }
-        Self.cacheLock.unlock()
 
         let escaped = NSRegularExpression.escapedPattern(for: friendlyName)
         let pattern = #"__d\(""# + escaped + #"_instagramRelayOperation",\[\],\(function\([^)]*\)\{\w+\.exports="(\d+)"\}\)"#
@@ -268,9 +268,7 @@ final class IGClient {
                 if r.statusCode != 200 { continue }
                 let doc = rx(pattern, r.text)
                 if !doc.isEmpty {
-                    Self.cacheLock.lock()
-                    Self.docIdCache[friendlyName] = doc
-                    Self.cacheLock.unlock()
+                    await IGBundleCache.shared.setDocId(friendlyName, value: doc)
                     logFn("[info] doc_id \(friendlyName) -> \(doc)")
                     return doc
                 }
@@ -279,9 +277,7 @@ final class IGClient {
             }
         }
         if !fallback.isEmpty {
-            Self.cacheLock.lock()
-            Self.docIdCache[friendlyName] = fallback
-            Self.cacheLock.unlock()
+            await IGBundleCache.shared.setDocId(friendlyName, value: fallback)
             logFn("[info] doc_id \(friendlyName) -> fallback \(fallback)")
             return fallback
         }
