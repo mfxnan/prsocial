@@ -11,6 +11,8 @@ on:
 jobs:
   build-ipa:
     runs-on: macos-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -52,3 +54,13 @@ jobs:
           name: MISIKU-unsigned-ipa
           path: ios/MISIKU-unsigned.ipa
           if-no-files-found: error
+
+      - name: Attach IPA to latest release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LATEST_TAG=$(gh release view --json tagName -q .tagName 2>/dev/null || echo "")
+          if [ -n "$LATEST_TAG" ]; then
+            gh release upload "$LATEST_TAG" ios/MISIKU-unsigned.ipa --clobber
+          fi
